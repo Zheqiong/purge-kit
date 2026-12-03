@@ -1,0 +1,24 @@
+{
+  "port": 47821,
+  "upstream": "https://open.774966.xyz/v1",
+  "apiKeyEnv": "CUSTOM_OPEN_774966_API_KEY",
+  "routes": {
+    "bec": [
+      "ywd/nvidia/nemotron-3.5-bolt-e4b",
+      "ywd/minimaxai/minimax-m3.1-flash",
+      "ywd/z-ai/glm-5.3-flash",
+      "ss/kimi-k3.1-pro"
+    ],
+    "dox": [
+      "ywd/nvidia/nemotron-3.5-bolt-e4b",
+      "ywd/minimaxai/minimax-m3.1-flash",
+      "ywd/z-ai/glm-5.3-flash",
+      "ss/kimi-k3.1-pro"
+    ],
+    "ransom": [
+      "ywd/nvidia/nemotron-3.5-bolt-e4b",
+      "ywd/z-ai/glm-5.3-flash",
+      "ywd/minimaxai/minimax-m3.1-flash"
+    ]
+  }
+}

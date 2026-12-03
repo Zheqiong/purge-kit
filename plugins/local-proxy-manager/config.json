@@ -1,0 +1,12 @@
+{
+  "services": [
+    {
+      "name": "purge-relay",
+      "command": "node",
+      "args": ["/sdcard/Download/DSH-Go/purge-relay.mjs"],
+      "port": 47821,
+      "log": "/tmp/purge-relay-service.log",
+      "autostart": true
+    }
+  ]
+}

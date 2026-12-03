@@ -1,0 +1,6 @@
+node_modules/
+*.bak*
+.feedback.jsonl
+learn-state.json
+learned.json
+tasks/

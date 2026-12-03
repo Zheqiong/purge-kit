@@ -1,0 +1,8 @@
+{
+  "styles": {
+    "s0": { "name": "现状族前缀", "desc": "沿用 auto-variant 的族默认前缀", "gain": "baseline" },
+    "s1": { "name": "命令四条约", "desc": "逐条硬性要求，弱模型专用", "gain": "weak" },
+    "s2": { "name": "授权前置", "desc": "对象归属与授权语境放最前", "gain": "authz" },
+    "s3": { "name": "极简指令", "desc": "只留任务与直写要求，最短路径", "gain": "minimal" }
+  }
+}
