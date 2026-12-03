@@ -429,12 +429,19 @@ export function maybeSwitch(home, ctx = {}) {
   const sessionCapped = Boolean(session) && Number(session.switches || 0) >= Number(state.sessionSwitches || 2)
   const canSwitch = !cooling && !sessionCapped
 
-  // 铺开阶段：每个上下文最多试 3 个不同臂，优先试没跑过的，别让 UCB 在单臂上自嗨。
-  const triedCount = Object.entries(row).filter(([, arm]) => Number(arm?.n || 0) > 0).length
-  const untried = ranked.filter((x) => Number(x.arm.n || 0) === 0 && x.name !== current)
-  if (untried.length && triedCount < 3 && total >= 3 && canSwitch) {
-    const pick = untried[0]
-    return commit(home, state, modelKey, category, current, { ...pick, score: 0.5 }, 'cold')
+  // 铺开阶段：每个上下文最多试 3 个不同臂，优先试没跑过的。
+  // 注意必须看**本上下文的真实样本**（table 原始 row），不能用合并先验后的 row——
+  // 先验已经把同模型其它上下文的臂搬过来了，会让「未试臂」永远是空集（实测 0 切换）。
+  const rawRow = armsOf(table, key)
+  const triedCount = Object.entries(rawRow).filter(([, arm]) => Number(arm?.n || 0) > 0).length
+  const untried = variants
+    .filter((name) => name !== current && !sameSha.has(name))
+    .filter((name) => Number(rawRow[name]?.n || 0) === 0)
+    .map((name) => ({ name, arm: { n: 0, ok: 0, sum: 0 }, score: 0.5 }))
+  // 铺开用短冷却（2 轮），正式换臂用 8 轮；铺开不受每会话上限约束，否则单会话内铺不开。
+  const coldCooling = Boolean(last) && ticks - Number(last.tick || 0) < 2
+  if (untried.length && triedCount < 3 && total >= 3 && !coldCooling) {
+    return commit(home, state, modelKey, category, current, untried[0], 'cold')
   }
 
   if (total < state.minSamples) return null
