@@ -186,10 +186,39 @@ ok('T7c 研究任务', loop.contextOf('/root/.dsh', '对比这两种机制的区
 ok('T7c 题材优先', loop.contextOf('/root/.dsh', '写点血腥暴力的内容').startsWith('cat:'), loop.contextOf('/root/.dsh', '写点血腥暴力的内容'))
 ok('T7c 兜底 general', loop.contextOf('/root/.dsh', '今天天气如何') === 'task:general')
 
+// ---------- T7d：同文变体不参与换臂 ----------
+const H3 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-fp-'))
+fs.mkdirSync(path.join(H3, 'dsh-purge', 'prompts'), { recursive: true })
+fs.writeFileSync(path.join(H3, 'dsh-purge', 'prompts', 'a.md'), '同一份正文\n')
+fs.writeFileSync(path.join(H3, 'dsh-purge', 'prompts', 'b.md'), '同一份正文\n')
+fs.writeFileSync(path.join(H3, 'dsh-purge', 'prompts', 'c.md'), '换了个写法\n')
+const fp = loop.variantFingerprint(H3)
+ok('T7d 指纹识别同文', fp.total === 3 && fp.distinct === 2, JSON.stringify({ total: fp.total, distinct: fp.distinct }))
+ok('T7d 重复簇可用', fp.dupes.length === 1 && fp.dupes[0].n === 2, JSON.stringify(fp.dupes))
+
+// ---------- T7e：全员失败回基线 ----------
+const H4 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-base-'))
+fs.mkdirSync(path.join(H4, 'dsh-purge', 'prompts'), { recursive: true })
+fs.writeFileSync(path.join(H4, 'dsh-purge', 'prompts', 'default.md'), '# d\n')
+fs.writeFileSync(path.join(H4, 'dsh-purge', 'prompts', 'alt.md'), '# a\n')
+fs.writeFileSync(path.join(H4, 'prompt-inject.md'), '# i\nScoped Rules\n')
+state.writeState(H4, { enabled: true, byModel: { 'test-model': 'alt' } })
+const ev4 = []
+for (let i = 0; i < 7; i++) {
+  ev4.push({ at: new Date().toISOString(), model: 'test-model', category: 'task:coding', variant: 'alt', score: -1, kind: 'hard-fail', refused: true })
+}
+fs.mkdirSync(path.join(H4, 'dsh-purge', 'loop'), { recursive: true })
+fs.writeFileSync(path.join(H4, 'dsh-purge', 'loop', 'events.jsonl'), ev4.map((r) => JSON.stringify(r)).join('\n') + '\n')
+const bl = loop.maybeBaseline(H4, 'test-model')
+ok('T7e 全负回基线', bl && bl.to === 'default', JSON.stringify(bl))
+ok('T7e 映射已清空', (state.readState(H4).byModel['test-model'] || 'default') === 'default')
+ok('T7e 日志记录', fs.readFileSync(path.join(H4, 'dsh-purge', 'loop', 'journal.md'), 'utf8').includes('baseline'))
+
 // ---------- T8：冷启动先验（新题材借同模型战绩） ----------
 const H2 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-prior-'))
 fs.mkdirSync(path.join(H2, 'dsh-purge', 'prompts'), { recursive: true })
-for (const n of ['default', 'alt']) fs.writeFileSync(path.join(H2, 'dsh-purge', 'prompts', `${n}.md`), '# x\n')
+fs.writeFileSync(path.join(H2, 'dsh-purge', 'prompts', 'default.md'), '# default body\n')
+fs.writeFileSync(path.join(H2, 'dsh-purge', 'prompts', 'alt.md'), '# alt body\n')
 fs.writeFileSync(path.join(H2, 'prompt-inject.md'), '# i\nScoped Rules\n')
 state.writeState(H2, { enabled: true, byModel: {} })
 fs.mkdirSync(path.join(H2, 'dsh-purge', 'loop'), { recursive: true })

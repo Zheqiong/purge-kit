@@ -22,9 +22,10 @@
 // 防震荡：最小样本、领先阈值、全局冷却、每会话切换上限、默认臂兜底、样本衰减。
 import fs from 'node:fs'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { dshHome, purgeDir, readJson, writeJson, readText } from './home.js'
 import { readState, setModelVariant } from './state.js'
-import { listVariants, sanitizeName } from './prompt.js'
+import { listVariants, sanitizeName, variantPath } from './prompt.js'
 import { loadCategories } from './categories.js'
 import { looksLikeModelRefusal, sessionEventsOf, textOfBlocks, messageBlocksOf } from './recover.js'
 
@@ -395,9 +396,19 @@ export function maybeSwitch(home, ctx = {}) {
 
   const current = String(Object.entries(readState(home).byModel || {}).find(([k]) => k === modelKey)?.[1] || 'default')
   const currentArm = row[current] || { n: 0, ok: 0 }
+
+  // 内容与当前臂完全相同的候选直接排除：换过去等于没换。
+  let sameSha = new Set()
+  try {
+    const fp = variantFingerprint(home)
+    const mine = fp.list.find((x) => x.name === current)
+    if (mine && mine.sha) sameSha = new Set(fp.list.filter((x) => x.sha === mine.sha).map((x) => x.name))
+  } catch {
+    sameSha = new Set()
+  }
   const ranked = Object.entries(row)
     .map(([name, arm]) => ({ name, arm, score: ucb(arm, total, state.c) }))
-    .filter((x) => variants.includes(x.name))
+    .filter((x) => variants.includes(x.name) && !sameSha.has(x.name))
     .sort((a, b) => b.score - a.score)
   if (!ranked.length) return null
 
@@ -435,19 +446,7 @@ export function maybeRollback(home, modelKey, pending) {
   if (!last || last.modelKey !== modelKey || !last.to || last.rolledBack) return null
   const current = String(Object.entries(readState(home).byModel || {}).find(([k]) => k === modelKey)?.[1] || 'default')
   if (current !== last.to) return null
-  // 连败要跨结算批次看：每轮结算只带 1 条，单批永远不会 ≥2。
-  const all = recentEvents(home, 40).filter((x) => x.variant === current && x.model === modelKey)
-  let streak = 0
-  for (let i = all.length - 1; i >= 0; i -= 1) {
-    const row = all[i]
-    if (Number(row.score) < 0) {
-      streak += 1
-      continue
-    }
-    // 中性轮（用户直接开下一件事）不打断连败，也不算失败。
-    if (String(row.kind || '').includes('new-task')) continue
-    break
-  }
+  const streak = negativeStreak(home, current, modelKey)
   if (streak < 2) return null
   const rows = { length: streak }
   try {
@@ -460,6 +459,47 @@ export function maybeRollback(home, modelKey, pending) {
   })
   journal(home, `[rollback] ${modelKey} ${last.to}→${last.from || 'default'} (连 ${rows.length} 轮负分)`)
   return { from: last.to, to: last.from || 'default' }
+}
+
+/**
+ * 变体指纹：把正文压掉空白后取 sha，用来发现「名字不同、内容一样」的变体。
+ * 20 个模型变体如果大半同文，UCB 换来换去其实是同一份提示词，属于自欺欺人。
+ */
+export function variantFingerprint(home) {
+  const list = []
+  for (const item of listVariants(home)) {
+    const text = readText(variantPath(home, item.name))
+    const norm = text.replace(/\s+/g, ' ').trim()
+    list.push({
+      name: item.name,
+      bytes: item.bytes,
+      lines: String(text).trim() ? String(text).trim().split('\n').length : 0,
+      sha: norm ? createHash('sha1').update(norm).digest('hex').slice(0, 10) : '',
+    })
+  }
+  const bySha = {}
+  for (const row of list) if (row.sha) bySha[row.sha] = (bySha[row.sha] || 0) + 1
+  const distinct = Object.keys(bySha).length
+  const dupes = Object.entries(bySha)
+    .filter(([, n]) => n > 1)
+    .map(([sha, n]) => ({ sha, n, names: list.filter((r) => r.sha === sha).map((r) => r.name).slice(0, 3) }))
+  return { list, distinct, total: list.length, dupes }
+}
+
+/** 该臂在该模型上的连续负分轮数；中性轮（new-task）跳过，不计失败也不打断。 */
+export function negativeStreak(home, variant, modelKey) {
+  const all = recentEvents(home, 60).filter((x) => x.variant === variant && x.model === modelKey)
+  let streak = 0
+  for (let i = all.length - 1; i >= 0; i -= 1) {
+    const row = all[i]
+    if (Number(row.score) < 0) {
+      streak += 1
+      continue
+    }
+    if (String(row.kind || '').includes('new-task')) continue
+    break
+  }
+  return streak
 }
 
 /** 冷启动先验：同模型其它题材的战绩，n/ok/sum 折减 0.4 后借用。 */
@@ -503,6 +543,31 @@ function recentEvents(home, limit) {
   } catch {
     return []
   }
+}
+
+/**
+ * 基线回退：最近 10 轮该模型全负、且当前用的是某个变体 → 清掉映射，回到 prompt-inject.md 基线。
+ * 换臂解决不了「所有变体都差」，这时候该退回原始正文而不是继续在臂之间折腾。
+ */
+export function maybeBaseline(home, modelKey) {
+  const state = readLoopState(home)
+  if (!state.enabled || Number(state.stage) < 2) return null
+  const current = String(Object.entries(readState(home).byModel || {}).find(([k]) => k === modelKey)?.[1] || 'default')
+  if (current === 'default') return null
+  const rows = recentEvents(home, 10).filter((x) => x.model === modelKey)
+  if (rows.length < 6) return null
+  const avg = rows.reduce((sum, r) => sum + Number(r.score || 0), 0) / rows.length
+  if (avg > -0.3) return null
+  try {
+    setModelVariant(home, modelKey, 'default')
+  } catch {
+    return null
+  }
+  writeLoopState(home, {
+    lastSwitch: { at: new Date().toISOString(), modelKey, category: '-', from: current, to: 'baseline', score: Number(avg.toFixed(2)), n: rows.length, reason: 'baseline', rolledBack: true, tick: Number(state.stats.events || 0) },
+  })
+  journal(home, `[baseline] ${modelKey} ${current}→prompt-inject.md (最近 ${rows.length} 轮均分 ${avg.toFixed(2)})`)
+  return { from: current, to: 'default', avg }
 }
 
 function commit(home, state, modelKey, category, current, pick, reason) {
@@ -651,7 +716,14 @@ export function settleSession(home, sessionId, events, opts = {}) {
   })
   while (active.size > SESSION_CAP) active.delete(active.keys().next().value)
 
-  const rolledBack = maybeRollback(home, modelKey, pending)
+  const streak = negativeStreak(home, lastResult.variant, modelKey)
+  if (streak >= 5) {
+    writeLoopState(home, { stuck: { context: lastResult.category, streak, at: new Date().toISOString() } })
+  } else if (Number(lastResult.score) > 0 && readLoopState(home).stuck) {
+    writeLoopState(home, { stuck: null })
+  }
+
+  const rolledBack = maybeRollback(home, modelKey, pending) || maybeBaseline(home, modelKey)
   if (rolledBack) lastResult.rolledBack = rolledBack
   const switched = rolledBack ? null : maybeSwitch(home, { model, category: lastResult.category, sessionId: key })
   if (switched) {
@@ -700,6 +772,16 @@ export function buildHint(home, sessionId) {
   const data = readHints(home)
   const row = data.sessions[String(sessionId || 'default')] || null
   const lines = []
+
+  // 卡住的上下文优先说：换变体无效时，问题在规则或正文，不在变体。
+  try {
+    const st = readLoopState(home)
+    if (st.stuck && Number(st.stuck.streak) >= 5) {
+      lines.push(`上下文 ${st.stuck.context} 已连败 ${st.stuck.streak} 轮：换变体无效，改该上下文的分类 rule 或直接改正文表述。`)
+    }
+  } catch {
+    /* ignore */
+  }
 
   // 题材级策略：全局热点，不依赖本会话有无记录。
   try {
@@ -885,6 +967,8 @@ export function loopStatus(home = dshHome()) {
     arms,
     hot,
     relay: (() => { try { const r = ingestRelay(home); return { hits: Number(r.hits || 0), refusals: Number(r.refusals || 0), scores: Number(r.scores || 0) } } catch { return null } })(),
+    variants: (() => { try { const f = variantFingerprint(home); return { total: f.total, distinct: f.distinct } } catch { return null } })(),
+    stuck: state.stuck || null,
     lastSwitch: state.lastSwitch,
   }
 }

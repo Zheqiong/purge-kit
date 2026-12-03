@@ -106,7 +106,9 @@ export function installStatusUI(ctx, deps) {
                 try {
                   const l = loopStatus(home)
                   const relay = l.relay && (l.relay.hits || l.relay.scores) ? ` · relay ${l.relay.hits}介入/${l.relay.refusals}拒` : ''
-                  return `L${l.stage} · ${l.contexts} 上下文 · 切换 ${l.switched} · 阻尼 ${l.damping}${relay}${l.hot.length ? ' · 热点 ' + l.hot.join(' ') : ''}`
+                  const vv = l.variants ? ` · 变体 ${l.variants.distinct}/${l.variants.total} 不同` : ''
+                  const stuck = l.stuck ? ` · 卡住 ${l.stuck.context}×${l.stuck.streak}` : ''
+                  return `L${l.stage} · ${l.contexts} 上下文 · 切换 ${l.switched} · 阻尼 ${l.damping}${vv}${stuck}${relay}${l.hot.length ? ' · 热点 ' + l.hot.join(' ') : ''}`
                 } catch { return '未启用' }
               })()],
               ['当前模型', st.lastModel ? st.lastModel.split('/').pop() : '-'],
