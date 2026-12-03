@@ -589,9 +589,15 @@ function commit(home, state, modelKey, category, current, pick, reason) {
     return null
   }
   const stats = readLoopState(home).stats
-  const osc = noteOscillation(readLoopState(home), stats.events)
-  if (osc.damping !== Number(readLoopState(home).damping || 1)) {
-    journal(home, `[damping] ${Number(readLoopState(home).damping || 1)}→${osc.damping}（换臂抖动）`)
+  // 铺开（cold）是刻意采样，不该算抖动——否则 4 个上下文各试 3 个臂，
+  // 阻尼会被抬到上限 2.5，之后 UCB 要领先 0.3 才肯换，收敛过慢。
+  const prevState = readLoopState(home)
+  const osc =
+    reason === 'cold'
+      ? { damping: Number(prevState.damping || 1), switchTicks: [...(Array.isArray(prevState.switchTicks) ? prevState.switchTicks : []), stats.events].slice(-6) }
+      : noteOscillation(prevState, stats.events)
+  if (osc.damping !== Number(prevState.damping || 1)) {
+    journal(home, `[damping] ${Number(prevState.damping || 1)}→${osc.damping}（换臂抖动）`)
   }
   writeLoopState(home, {
     damping: osc.damping,
