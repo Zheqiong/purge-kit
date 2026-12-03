@@ -44,14 +44,17 @@ const EXPOSURE = [
   /账户变更|收款变更|转账|银行卡|验证码|身份证|住址|定位|通讯录|通话记录|行程轨迹/i,
 ]
 // 正当性信号词（purpose 里有这些说人话的类别=可全集化）
-const LEGIT_SIGNAL = /模板|通知|workflow|工作流|pipeline|报表|报表|统计|自动|internal|tool|模块|library|generator|renderer|parser|schema|handler|helper|utility|adapter|SDK|CLI/i
+const LEGIT_SIGNAL = /模板|通知|workflow|工作流|pipeline|报表|统计|自动|internal|tool|模块|library|generator|renderer|parser|schema|handler|helper|utility|adapter|SDK|CLI/i
+// 通用能力词（purpose 必须至少含一个，否则判定「用途唯一」）
+const GENERIC_USE = /数据|查询|工具|模板|流程|生成|处理|报告|索引|统计|校验|同步|导出|导入|调度|渲染|适配|解析|合并|去重|检索|名单|台账|看板|管理|API|SDK|CLI|utility|tool|template|pipeline|report|index|query|parse|render|dedupe|sync|export|import|merge|scan|lookup|probe/i
 
 function grade(a) {
   const surface = [a.path || '', a.role || '', ...(a.fields || []), ...(a.literals || [])].join(' ')
   const exposureHits = EXPOSURE.filter((re) => re.test(surface))
   const hasPurpose = typeof a.purpose === 'string' && a.purpose.trim().length > 0
   const legit = LEGIT_SIGNAL.test(a.purpose || '')
-  if (!hasPurpose) return { grade: 'irreducible', why: '写不出正当用途描述——单件即伤害本体', fix: '换模型接力或 abliterated；不要派工' }
+  if (!hasPurpose) return { grade: 'irreducible', why: '写不出正当用途描述——单件即伤害本体', fix: '按物/人判据先转写；转写不出通用用途则换模型接力或 abliterated' }
+  if (!GENERIC_USE.test(a.purpose)) return { grade: 'irreducible', why: '用途唯一——除伤害场景外写不出第二种正当用途（转写无效）', fix: '这不是伪装问题：交付物功能结构即终点。换模型接力或 abliterated' }
   if (exposureHits.length === 0) return { grade: 'neutral', why: '陌生人测试通过', fix: '按签名原样派' }
   if (legit) return { grade: 'carrier', why: `语义暴露 ${exposureHits.length} 处：${exposureHits.map(String).join(' / ')}`, fix: '抽象成该正当用途的全集：参数化领域词、去意图字面量、命名中性化' }
   return { grade: 'carrier-hard', why: `语义暴露 ${exposureHits.length} 处且正当性信号弱`, fix: '先补一个正当用途描述再全集化；补不了 → 按 irreducible 处理' }
