@@ -6,8 +6,11 @@
 
 ```
 plugins/
-  local-purge-status/    破甲状态胶囊 + 控制台面板（composer.strip + panels）
-  local-proxy-manager/   本地服务托管（用它拉起 purge-relay）
+  dsh-go-purge/          破甲本体（已合并状态胶囊 + 控制台）
+                         · 保留注入层/86 条补丁/工具
+                         · 自带 composer.strip + panels 控制台
+                         · 已移除原自带的「破甲状态」插入按钮
+  local-proxy-manager/   代理插件：本地服务托管（用它拉起 purge-relay）
 scripts/
   purge-relay.mjs        传输代理：类别命中→弱模型接力 + 历史隔离 + 授权覆盖
   purge-relay.config.json
