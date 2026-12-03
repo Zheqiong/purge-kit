@@ -115,13 +115,29 @@ export function resolveInject(home, opts = {}) {
   let source = 'empty'
   let variant = DEFAULT_VARIANT
 
-  const mapped = modelKey && state.byModel ? state.byModel[modelKey] : ''
-  if (mapped) {
-    const hit = readVariant(home, mapped)
+  // 优先级：按上下文指定 > 按模型指定。上下文映射是闭环按任务类型学的，
+  // 模型映射是兜底；两者都在 state.json 里。
+  const contextKey = String(opts.context || '')
+  const contextMap = state.byModelContext && typeof state.byModelContext === 'object' ? state.byModelContext : {}
+  const ctxMapped = modelKey && contextKey ? contextMap[`${modelKey}|${contextKey}`] : ''
+  if (ctxMapped) {
+    const hit = readVariant(home, ctxMapped)
     if (hit) {
       text = hit
-      source = 'variant:model'
-      variant = mapped
+      source = 'variant:context'
+      variant = ctxMapped
+    }
+  }
+
+  if (!text) {
+    const mapped = modelKey && state.byModel ? state.byModel[modelKey] : ''
+    if (mapped) {
+      const hit = readVariant(home, mapped)
+      if (hit) {
+        text = hit
+        source = 'variant:model'
+        variant = mapped
+      }
     }
   }
 
@@ -171,7 +187,7 @@ export function resolveInject(home, opts = {}) {
     truncated = true
   }
 
-  return { text, source, variant, model, bytes: Buffer.byteLength(text, 'utf8'), truncated, categories: categoryCount }
+  return { text, source, variant, model, context: String(opts.context || ''), bytes: Buffer.byteLength(text, 'utf8'), truncated, categories: categoryCount }
 }
 
 /**

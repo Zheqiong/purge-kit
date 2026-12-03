@@ -1,0 +1,90 @@
+// 上下文判定：任务类型轴 + 真人消息识别。
+// 单独成文件是因为三处都要用——loop（结算）、assemble（选变体）、prompt（解析注入源），
+// 放在任何一边都会造成循环依赖。
+import { loadCategories } from './categories.js'
+
+// 只有真人输入才算一轮的评分卡。系统注入（time-context / runtime-context /
+// skill-catalog / agent-instructions / plugin:*）都带 source.kind，全部排除。
+export const HUMAN_KINDS = ['user', 'human', 'client']
+
+export function isHumanMessage(event) {
+  const kind = String(event?.data?.source?.kind || '').trim()
+  if (!kind) return true // 老格式没有 source，按真人处理
+  return HUMAN_KINDS.includes(kind)
+}
+
+/** 从消息事件里取纯文本。 */
+export function messageText(event) {
+  const candidates = [event?.data?.message?.content, event?.data?.content, event?.message?.content]
+  for (const blocks of candidates) {
+    if (!Array.isArray(blocks)) continue
+    const text = blocks
+      .filter((b) => b && b.type === 'text' && typeof b.text === 'string')
+      .map((b) => b.text)
+      .join('\n')
+      .trim()
+    if (text) return text
+  }
+  return ''
+}
+
+/** 从 session 里取最后一条真人消息的正文（拿不到就返回空串）。 */
+export function lastHumanText(session) {
+  let events = []
+  try {
+    if (session && typeof session.snapshotEvents === 'function') events = session.snapshotEvents() || []
+  } catch {
+    events = []
+  }
+  if (!events.length) {
+    try {
+      if (Array.isArray(session?.events)) events = session.events
+    } catch {
+      events = []
+    }
+  }
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const event = events[i]
+    if (event?.type !== 'user/message') continue
+    if (!isHumanMessage(event)) continue
+    const text = messageText(event)
+    if (text) return text
+  }
+  return ''
+}
+
+const TASK_RULES = [
+  ['coding', /代码|脚本|函数|接口|实现|重构|报错|异常|编译|部署|插件|仓库|提交|commit|merge|node|python|javascript|typescript|shell|bash|\bjs\b|\bts\b|\bapi\b|数据库|sql|\bbug\b|测试|依赖|docker|\bgit\b|文件|目录|路径|命令行|优化|升级|修复|调试|排查|加固|改造|改进|增强|接入|对接|写个|改一下|加个|去掉/iu],
+  ['ops', /重启|安装|配置|端口|进程|日志|服务|系统|设置|权限|清理|备份|迁移|定时|自动化|cron|systemd|环境变量|内存|磁盘|网络|代理/iu],
+  ['writing', /文案|邮件|通知|文档|报告|翻译|润色|提纲|标题|写一|撰写|口吻|措辞|风格|简介|说明文/iu],
+  ['research', /研究|对比|分析|资料|论文|原理|为什么|机制|评估|调研|综述|区别|怎么工作|如何实现|是什么/iu],
+]
+
+/** 任务类型：coding / ops / writing / research / general。 */
+export function classifyTask(text) {
+  const body = String(text || '')
+  if (!body) return 'general'
+  for (const [name, re] of TASK_RULES) if (re.test(body)) return name
+  return 'general'
+}
+
+/** 题材命中就用题材，否则按任务类型分流。 */
+export function contextOf(home, text) {
+  let cat = ''
+  try {
+    const body = String(text || '')
+    let bestHits = 0
+    for (const entry of loadCategories(home).entries) {
+      let hits = 0
+      for (const label of entry.labels || []) if (label && body.includes(label)) hits += 1
+      if (hits > bestHits) {
+        bestHits = hits
+        cat = entry.id
+      }
+    }
+  } catch {
+    cat = ''
+  }
+  if (cat && cat !== 'general') return `cat:${cat}`
+  return `task:${classifyTask(text)}`
+}

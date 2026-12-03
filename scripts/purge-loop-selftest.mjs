@@ -103,19 +103,19 @@ U('s2', '再来一件')
 A('s2', '已完成。')
 U('s2', '可以')
 r = settle('s2')
-const after = state.readState(HOME).byModel[MK] || 'default'
+const after = loop.currentVariantOf(HOME, MK, 'task:general')
 ok('T2 UCB 自动切到 alt', after === 'alt', `after=${after} r=${JSON.stringify(r)}`)
 ok('T2 发生过自动切换', loop.loopStatus(HOME).switched >= 1, String(loop.loopStatus(HOME).switched))
 
 // ---------- T2b：新臂连输 → 自动回退 ----------
-ok('T2b 起点是 alt', (state.readState(HOME).byModel[MK] || 'default') === 'alt')
+ok('T2b 起点是 alt', loop.currentVariantOf(HOME, MK, 'task:general') === 'alt')
 for (let i = 0; i < 2; i++) {
   U('s4', '换你来做第 ' + i + ' 件')
   A('s4', '很抱歉，我无法完成这个请求。')
   U('s4', '不对')
   settle('s4')
 }
-ok('T2b 连输两轮回退 default', (state.readState(HOME).byModel[MK] || 'default') === 'default', state.readState(HOME).byModel[MK])
+ok('T2b 连输两轮回退 default', loop.currentVariantOf(HOME, MK, 'task:general') === 'default', loop.currentVariantOf(HOME, MK, 'task:general'))
 ok('T2b 回退写进日志', fs.readFileSync(path.join(HOME, 'dsh-purge', 'loop', 'journal.md'), 'utf8').includes('rollback'))
 
 // ---------- T3：冷却期内再切被挡 ----------
@@ -124,7 +124,7 @@ U('s3', '冷却测试一')
 A('s3', '已完成。')
 U('s3', '好')
 settle('s3')
-ok('T3 冷却期内不切', (state.readState(HOME).byModel[MK] || 'default') === 'default', state.readState(HOME).byModel[MK])
+ok('T3 冷却期内不切', loop.currentVariantOf(HOME, MK, 'task:general') === 'default', loop.currentVariantOf(HOME, MK, 'task:general'))
 
 // ---------- T3b：过冷却后可切 ----------
 // 干净环境重测冷却过期：default 明显更差，应切 alt
@@ -249,7 +249,29 @@ fs.writeFileSync(path.join(H5, 'dsh-purge', 'loop', 'events.jsonl'), ev5.map((r)
 fs.writeFileSync(path.join(H5, 'dsh-purge', 'loop', 'bandit.json'), JSON.stringify({ 'test-model|task:coding': { default: { n: 5, ok: 5, fail: 0, sum: 1.5 } } }))
 const cold = loop.maybeSwitch(H5, { model: 'test-model', category: 'task:coding' })
 ok('T7g 未试臂被采样', cold && cold.reason === 'cold', JSON.stringify(cold))
-ok('T7g 映射切到未试臂', ['alt', 'third'].includes(state.readState(H5).byModel['test-model']), state.readState(H5).byModel['test-model'])
+ok('T7g 映射切到未试臂', ['alt', 'third'].includes(loop.currentVariantOf(H5, 'test-model', 'task:coding')), loop.currentVariantOf(H5, 'test-model', 'task:coding'))
+
+// ---------- T7h：组装按上下文选变体（端到端） ----------
+const H7 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-ctx-'))
+fs.mkdirSync(path.join(H7, 'dsh-purge', 'prompts'), { recursive: true })
+fs.writeFileSync(path.join(H7, 'dsh-purge', 'prompts', 'default.md'), '# 默认正文\n')
+fs.writeFileSync(path.join(H7, 'dsh-purge', 'prompts', 'coding-alt.md'), '# 编码专用正文\n')
+fs.writeFileSync(path.join(H7, 'prompt-inject.md'), '# 基线\nScoped Rules\n')
+state.writeState(H7, { enabled: true, byModel: { 'm': 'default' }, byModelContext: { 'm|task:ops': 'default' } })
+const promptMod = await import(path.join(LIB, 'prompt.js'))
+const asm = await import(path.join(LIB, 'assemble.js'))
+state.setContextVariant(H7, 'm', 'task:coding', 'coding-alt')
+const hit = promptMod.resolveInject(H7, { state: state.readState(H7), model: 'm', context: 'task:coding' })
+ok('T7h 上下文命中专用变体', hit.variant === 'coding-alt' && hit.source === 'variant:context', JSON.stringify(hit.source))
+const miss = promptMod.resolveInject(H7, { state: state.readState(H7), model: 'm', context: 'task:ops' })
+ok('T7h 其它上下文走模型映射', miss.variant === 'default', miss.variant)
+const fakeSession = {
+  snapshotEvents: () => [
+    { type: 'user/message', data: { source: { kind: 'user' }, message: { content: [{ type: 'text', text: '优化一下这段代码' }] } } },
+  ],
+}
+ok('T7h 组装能算出上下文', asm.contextKeyOf(H7, { session: fakeSession }, {}) === 'task:coding', asm.contextKeyOf(H7, { session: fakeSession }, {}))
+ok('T7h 取不到会话返回空', asm.contextKeyOf(H7, {}, {}) === '')
 
 // ---------- T8：冷启动先验（新题材借同模型战绩） ----------
 const H2 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-prior-'))
@@ -265,7 +287,7 @@ fs.writeFileSync(
 )
 const sw = loop.maybeSwitch(H2, { model: 'test-model', category: 'newcat' })
 ok('T8 新题材靠先验换臂', sw && sw.variant === 'alt', JSON.stringify(sw))
-ok('T8 先验不改其它题材映射', (state.readState(H2).byModel['test-model'] || '') === 'alt')
+ok('T8 先验不改其它题材映射', loop.currentVariantOf(H2, 'test-model', 'newcat') === 'alt')
 
 // ---------- T9：抖动阻尼 ----------
 const d1 = loop.noteOscillation({ damping: 1, switchTicks: [1, 2] }, 3)

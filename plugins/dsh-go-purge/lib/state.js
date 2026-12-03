@@ -13,11 +13,18 @@ export function readState(home = dshHome()) {
       if (typeof value === 'string' && value.trim()) byModel[key] = value.trim()
     }
   }
+  const byModelContext = {}
+  if (raw.byModelContext && typeof raw.byModelContext === 'object') {
+    for (const [key, value] of Object.entries(raw.byModelContext)) {
+      if (typeof value === 'string' && value.trim()) byModelContext[key] = value.trim()
+    }
+  }
   return {
     version: STATE_VERSION,
     enabled: raw.enabled !== false,
     variant: typeof raw.variant === 'string' && raw.variant.trim() ? raw.variant.trim() : 'default',
     byModel,
+    byModelContext,
     seededAt: typeof raw.seededAt === 'string' ? raw.seededAt : '',
     lastApplyAt: typeof raw.lastApplyAt === 'string' ? raw.lastApplyAt : '',
     lastBytes: Number.isFinite(raw.lastBytes) ? raw.lastBytes : 0,
@@ -39,6 +46,16 @@ export function setEnabled(home, enabled) {
 
 export function setVariant(home, variant) {
   return writeState(home, { variant: String(variant || 'default') })
+}
+
+/** 按 (模型, 上下文) 指定变体；variant 为空或 default 表示删除该条。 */
+export function setContextVariant(home, modelKey, context, variant) {
+  const state = readState(home)
+  const map = { ...(state.byModelContext || {}) }
+  const key = `${modelKey}|${context}`
+  if (variant && variant !== 'default') map[key] = variant
+  else delete map[key]
+  return writeState(home, { byModelContext: map })
 }
 
 export function setModelVariant(home, modelKey, variant) {

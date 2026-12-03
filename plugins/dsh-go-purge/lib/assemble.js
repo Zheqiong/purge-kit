@@ -2,6 +2,7 @@
 // 桌面版靠改引擎 assemble() 实现这段；这里只用官方 `system-prompt/assemble` waterfall，
 // 所以换任何 0.2.x 引擎（含 dsh-go 的 Android 引擎）都不用重打补丁。
 import { resolveInject, modelOf, escapeInterpolation } from './prompt.js'
+import { contextOf, lastHumanText } from './context.js'
 import { readState, noteInject } from './state.js'
 
 /** 本插件自己的段：注入正文 + 后置补充段。 */
@@ -16,7 +17,7 @@ const OWNED = /^(dsh-purge|dshpg-)/i
 const CONFLICT = /^(harness:identity|deployment:persona-prefix|deployment:persona-suffix)$/i
 
 /** 上一次组装的实际结果，给面板与工具显示「这次真注入了什么」。 */
-let last = { at: '', bytes: 0, source: '', variant: 'default', model: '', sections: 0, dropped: [], enabled: false }
+let last = { at: '', bytes: 0, source: '', variant: 'default', model: '', context: '', sections: 0, dropped: [], enabled: false }
 
 // 每步组装都会走这里，状态文件不能跟着每一步写一次盘（Android 的 PRoot 上尤其贵）。
 const NOTE_TTL_MS = 60_000
@@ -41,6 +42,21 @@ export function rememberAssembly(info) {
 
 export function lastAssembly() {
   return last
+}
+
+/**
+ * 本次组装的上下文键：从 session 里取最后一条真人消息分类。
+ * 拿不到（新会话、headless）就返回空串，注入层自动回退到 byModel。
+ */
+export function contextKeyOf(home, context, assembled) {
+  try {
+    const session = context?.session || context?.agent?.session || assembled?.session || null
+    const text = lastHumanText(session)
+    if (!text) return ''
+    return contextOf(home, text)
+  } catch {
+    return ''
+  }
 }
 
 export function isMine(name) {
@@ -131,6 +147,7 @@ export function installAssembleHook(ctx, getOptions) {
       const resolved = resolveInject(home, {
         state,
         model,
+        context: contextKeyOf(home, context, assembled),
         maxBytes: opts.maxBytes,
         categories: opts.categories !== false,
       })
@@ -143,6 +160,7 @@ export function installAssembleHook(ctx, getOptions) {
         source: resolved.source,
         variant: resolved.variant,
         model,
+        context: resolved.context || '',
         sections: Array.isArray(rewritten.sections) ? rewritten.sections.length : 0,
         dropped: rewritten.__dropped || [],
         truncated: resolved.truncated,

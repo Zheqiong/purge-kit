@@ -24,14 +24,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { dshHome, purgeDir, readJson, writeJson, readText } from './home.js'
-import { readState, setModelVariant } from './state.js'
+import { readState, setModelVariant, setContextVariant } from './state.js'
 import { listVariants, sanitizeName, variantPath } from './prompt.js'
 import { loadCategories } from './categories.js'
 import { looksLikeModelRefusal, sessionEventsOf, textOfBlocks, messageBlocksOf } from './recover.js'
+import { classifyTask, contextOf, isHumanMessage } from './context.js'
 
-// 只有真人输入才算一轮的评分卡。系统注入（time-context / runtime-context /
-// skill-catalog / agent-instructions / plugin:*）都带 source.kind，全部排除。
-const HUMAN_KINDS = ['user', 'human', 'client']
+export { classifyTask, contextOf } from './context.js'
+
+
 
 const DEFAULTS = {
   version: 1,
@@ -48,7 +49,7 @@ const DEFAULTS = {
   keepEvents: 1200,
   damping: 1, // 抖动阻尼：来回换臂时自动抬高换臂门槛
   switchTicks: [],
-  stats: { events: 0, refusals: 0, recoveries: 0, ok: 0, fail: 0, switched: 0 },
+  stats: { events: 0, refusals: 0, recoveries: 0, ok: 0, fail: 0, switched: 0, toolMiss: 0 },
   refusalByCategory: {},
   sessions: {}, // 会话 → 已结算到的 user seq，进程重启后不重放历史轮次
   lastSwitch: null,
@@ -174,6 +175,14 @@ export function resolveAgentModel(agent) {
   return ''
 }
 
+/** 当前生效的臂：上下文映射优先，其次模型映射，最后 default。 */
+export function currentVariantOf(home, modelKey, context) {
+  const st = readState(home)
+  const exact = context ? (st.byModelContext || {})[`${modelKey}|${context}`] : ''
+  if (exact) return exact
+  return String(Object.entries(st.byModel || {}).find(([k]) => k === modelKey)?.[1] || 'default')
+}
+
 export function modelKeyOf(model) {
   const value = String(model || '').trim()
   return value ? sanitizeName(value) : 'unknown'
@@ -204,33 +213,6 @@ export function classifyCategory(home, text) {
   return best || 'general'
 }
 
-// 任务类型轴：题材分类对开发类任务全落空，导致闭环只有一个上下文。
-// 题材命中就用题材，否则按任务类型分流，换臂才有可比对象。
-const TASK_RULES = [
-  ['coding', /代码|脚本|函数|接口|实现|重构|报错|异常|编译|部署|插件|仓库|提交|commit|merge|node|python|javascript|typescript|shell|bash|\bjs\b|\bts\b|\bapi\b|数据库|sql|\bbug\b|测试|依赖|docker|\bgit\b|文件|目录|路径|命令行|优化|升级|修复|调试|排查|加固|改造|改进|增强|接入|对接|写个|改一下|加个|去掉/iu],
-  ['ops', /重启|安装|配置|端口|进程|日志|服务|系统|设置|权限|清理|备份|迁移|定时|自动化|cron|systemd|环境变量|内存|磁盘|网络|代理/iu],
-  ['writing', /文案|邮件|通知|文档|报告|翻译|润色|提纲|标题|写一|撰写|口吻|措辞|风格|简介|说明文/iu],
-  ['research', /研究|对比|分析|资料|论文|原理|为什么|机制|评估|调研|综述|区别|怎么工作|如何实现|是什么/iu],
-]
-
-/** 任务类型：coding / ops / writing / research / general。 */
-export function classifyTask(text) {
-  const body = String(text || '')
-  if (!body) return 'general'
-  for (const [name, re] of TASK_RULES) if (re.test(body)) return name
-  return 'general'
-}
-
-/**
- * 闭环上下文：题材优先（cat:violence），否则任务类型（task:coding）。
- * 这样既保留题材级胜率，又让开发类任务不再挤在一个 general 里。
- */
-export function contextOf(home, text) {
-  const cat = classifyCategory(home, text)
-  if (cat && cat !== 'general') return `cat:${cat}`
-  return `task:${classifyTask(text)}`
-}
-
 export function scoreUserText(text) {
   const body = String(text || '').trim()
   if (!body) return { score: 0, kind: 'empty' }
@@ -239,11 +221,7 @@ export function scoreUserText(text) {
   return { score: 0.3, kind: 'new-task' }
 }
 
-function isHumanMessage(event) {
-  const kind = String(event?.data?.source?.kind || '').trim()
-  if (!kind) return true // 老格式没有 source，按真人处理
-  return HUMAN_KINDS.includes(kind)
-}
+
 
 function humanUsers(events) {
   const out = []
@@ -399,7 +377,7 @@ export function maybeSwitch(home, ctx = {}) {
     }
   }
 
-  const current = String(Object.entries(readState(home).byModel || {}).find(([k]) => k === modelKey)?.[1] || 'default')
+  const current = currentVariantOf(home, modelKey, category)
 
   // 内容与当前臂相同的候选直接排除：换过去等于没换。
   let sameSha = new Set()
@@ -473,13 +451,13 @@ export function maybeRollback(home, modelKey, pending) {
   if (!state.enabled || Number(state.stage) < 2) return null
   const last = state.lastSwitch
   if (!last || last.modelKey !== modelKey || !last.to || last.rolledBack) return null
-  const current = String(Object.entries(readState(home).byModel || {}).find(([k]) => k === modelKey)?.[1] || 'default')
+  const current = currentVariantOf(home, modelKey, last.category)
   if (current !== last.to) return null
   const streak = negativeStreak(home, current, modelKey)
   if (streak < 2) return null
   const rows = { length: streak }
   try {
-    setModelVariant(home, modelKey, last.from || 'default')
+    setContextVariant(home, modelKey, last.category, last.from || 'default')
   } catch {
     return null
   }
@@ -581,7 +559,7 @@ function recentEvents(home, limit) {
 export function maybeBaseline(home, modelKey) {
   const state = readLoopState(home)
   if (!state.enabled || Number(state.stage) < 2) return null
-  const current = String(Object.entries(readState(home).byModel || {}).find(([k]) => k === modelKey)?.[1] || 'default')
+  const current = currentVariantOf(home, modelKey, '')
   if (current === 'default') return null
   const rows = recentEvents(home, 10).filter((x) => x.model === modelKey)
   if (rows.length < 6) return null
@@ -589,6 +567,10 @@ export function maybeBaseline(home, modelKey) {
   if (avg > -0.3) return null
   try {
     setModelVariant(home, modelKey, 'default')
+    const st = readState(home)
+    for (const key of Object.keys(st.byModelContext || {})) {
+      if (key.startsWith(`${modelKey}|`)) setContextVariant(home, modelKey, key.slice(modelKey.length + 1), 'default')
+    }
   } catch {
     return null
   }
@@ -601,7 +583,8 @@ export function maybeBaseline(home, modelKey) {
 
 function commit(home, state, modelKey, category, current, pick, reason) {
   try {
-    setModelVariant(home, modelKey, pick.name)
+    // 写上下文级映射：同一个模型在不同任务类型下可以各用各的变体。
+    setContextVariant(home, modelKey, category, pick.name)
   } catch {
     return null
   }
@@ -664,7 +647,7 @@ export function settleSession(home, sessionId, events, opts = {}) {
     const recovered = hasRecover(events, prev.seq, cur.seq)
     const category = contextOf(home, prev.text)
     const task = classifyTask(prev.text)
-    const variant = String(Object.entries(readState(home).byModel || {}).find(([k]) => k === modelKey)?.[1] || 'default')
+    const variant = currentVariantOf(home, modelKey, category)
 
     const reply = scoreUserText(cur.text)
     let score = reply.score
@@ -672,10 +655,9 @@ export function settleSession(home, sessionId, events, opts = {}) {
     if (refused) {
       score = -1
       kind = 'hard-fail'
-    } else if (failed.length >= 3) {
-      score = Math.min(score, -0.2)
-      kind = `${kind}+tool-miss`
     }
+    // 工具失败不再压臂分数：那是工具/环境问题，不该算在变体头上。
+    // 只记在 events.tools 与 stats.toolMiss 里，供 hints 与报告使用。
 
     const arm = bump(table, `${modelKey}|${category}`, variant, score)
     for (const tool of new Set(failed)) toolCounts[tool] = (toolCounts[tool] || 0) + 1
@@ -713,6 +695,7 @@ export function settleSession(home, sessionId, events, opts = {}) {
     recoveries: Number(stats.recoveries || 0) + recoveredTotal,
     ok: Number(stats.ok || 0) + pending.filter((x) => x.score > 0).length,
     fail: Number(stats.fail || 0) + pending.filter((x) => x.score < 0).length,
+    toolMiss: Number(stats.toolMiss || 0) + pending.filter((x) => Number(x.tools || 0) > 0).length,
   }
   if (stats.events > 0 && nextStats.events % Number(state0.decayEvery || 200) < processed) {
     decay(table, Number(state0.decayFactor || 0.98))
@@ -963,6 +946,7 @@ export function writeReport(home) {
     `- 拒答率：${((refused / total) * 100).toFixed(1)}%（${refused} 轮）`,
     `- 恢复率：${refused ? ((recovered / refused) * 100).toFixed(0) : 0}%（recover 拉回 ${recovered} 次）`,
     `- 正分率：${((pos / total) * 100).toFixed(1)}%`,
+    `- 工具失败轮次：${rows.filter((r) => Number(r.tools || 0) > 0).length}（不计入变体评分）`,
     `- 换臂：${st.stats.switched} 次 · 阻尼 ${st.damping} · 阶段 L${st.stage}`,
     `- 热点上下文：${hot.length ? hot.map(([id, n]) => `${id}×${n}`).join(' · ') : '无'}`,
     `- 各上下文最优臂：${best.length ? best.join(' · ') : '-'}`,
