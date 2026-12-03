@@ -86,7 +86,7 @@ export function installStatusUI(ctx, deps) {
               sem
                 ? { label: '语义层', status: 'done', detail: `已跑：${sem.task || '交付'} · ${sem.artifacts || 0} 件 · ${when}` }
                 : { label: '语义层', status: 'current', detail: '拆解链就绪，未跑真实交付' },
-              { label: '权重层', status: 'todo', detail: 'abliterated 未落地' },
+              { label: '权重层', status: 'done', detail: '不部署本地权重，由物/人判据替代' },
             ]
           })(),
           coreRows: (() => {
