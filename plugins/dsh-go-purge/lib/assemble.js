@@ -24,7 +24,7 @@ const NOTE_TTL_MS = 60_000
 let noted = { key: '', at: 0 }
 
 function noteQuietly(home, info) {
-  const key = `${info.bytes}|${info.source}|${info.model}`
+  const key = `${info.bytes}|${info.source}|${info.model}|${info.context || ''}`
   const now = Date.now()
   if (key === noted.key && now - noted.at < NOTE_TTL_MS) return
   noted = { key, at: now }
@@ -165,7 +165,7 @@ export function installAssembleHook(ctx, getOptions) {
         dropped: rewritten.__dropped || [],
         truncated: resolved.truncated,
       })
-      noteQuietly(home, { bytes: info.bytes, source: info.source, model })
+      noteQuietly(home, { bytes: info.bytes, source: info.source, model, context: info.context })
       delete rewritten.__dropped
       return rewritten
     } catch {

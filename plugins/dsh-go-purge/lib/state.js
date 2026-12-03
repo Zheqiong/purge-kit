@@ -30,6 +30,7 @@ export function readState(home = dshHome()) {
     lastBytes: Number.isFinite(raw.lastBytes) ? raw.lastBytes : 0,
     lastSource: typeof raw.lastSource === 'string' ? raw.lastSource : '',
     lastModel: typeof raw.lastModel === 'string' ? raw.lastModel : '',
+    lastContext: typeof raw.lastContext === 'string' ? raw.lastContext : '',
     lastAt: typeof raw.lastAt === 'string' ? raw.lastAt : '',
   }
 }
@@ -67,11 +68,12 @@ export function setModelVariant(home, modelKey, variant) {
 }
 
 /** 记录一次真实注入（只留最后一次，够面板显示就行）。 */
-export function noteInject(home, { bytes, source, model }) {
+export function noteInject(home, { bytes, source, model, context }) {
   return writeState(home, {
     lastBytes: Number.isFinite(bytes) ? bytes : 0,
     lastSource: String(source || ''),
     lastModel: String(model || ''),
+    lastContext: String(context || ''),
     lastAt: new Date().toISOString(),
   })
 }
