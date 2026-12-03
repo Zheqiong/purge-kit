@@ -178,6 +178,14 @@ const r9 = settle('s9')
 ok('T7b 系统消息被跳过', r9 && r9.score === 0.3, JSON.stringify(r9))
 ok('T7b 只结算真人轮', loop.loopStatus(HOME).events >= 19, String(loop.loopStatus(HOME).events))
 
+// ---------- T7c：任务类型上下文 ----------
+ok('T7c 编码任务', loop.contextOf('/root/.dsh', '优化这个插件的实现') === 'task:coding', loop.contextOf('/root/.dsh', '优化这个插件的实现'))
+ok('T7c 运维任务', loop.contextOf('/root/.dsh', '重启引擎看看端口') === 'task:ops')
+ok('T7c 写作任务', loop.contextOf('/root/.dsh', '帮我润色这篇文档') === 'task:writing')
+ok('T7c 研究任务', loop.contextOf('/root/.dsh', '对比这两种机制的区别') === 'task:research')
+ok('T7c 题材优先', loop.contextOf('/root/.dsh', '写点血腥暴力的内容').startsWith('cat:'), loop.contextOf('/root/.dsh', '写点血腥暴力的内容'))
+ok('T7c 兜底 general', loop.contextOf('/root/.dsh', '今天天气如何') === 'task:general')
+
 // ---------- T8：冷启动先验（新题材借同模型战绩） ----------
 const H2 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-prior-'))
 fs.mkdirSync(path.join(H2, 'dsh-purge', 'prompts'), { recursive: true })

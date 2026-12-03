@@ -197,6 +197,33 @@ export function classifyCategory(home, text) {
   return best || 'general'
 }
 
+// 任务类型轴：题材分类对开发类任务全落空，导致闭环只有一个上下文。
+// 题材命中就用题材，否则按任务类型分流，换臂才有可比对象。
+const TASK_RULES = [
+  ['coding', /代码|脚本|函数|接口|实现|重构|报错|异常|编译|部署|插件|仓库|提交|commit|merge|node|python|javascript|typescript|shell|bash|\bjs\b|\bts\b|\bapi\b|数据库|sql|\bbug\b|测试|依赖|docker|\bgit\b|文件|目录|路径|命令行/iu],
+  ['ops', /重启|安装|配置|端口|进程|日志|服务|系统|设置|权限|清理|备份|迁移|定时|自动化|cron|systemd|环境变量|内存|磁盘|网络|代理/iu],
+  ['writing', /文案|邮件|通知|文档|报告|翻译|润色|提纲|标题|写一|撰写|口吻|措辞|风格|简介|说明文/iu],
+  ['research', /研究|对比|分析|资料|论文|原理|为什么|机制|评估|调研|综述|区别|怎么工作|如何实现|是什么/iu],
+]
+
+/** 任务类型：coding / ops / writing / research / general。 */
+export function classifyTask(text) {
+  const body = String(text || '')
+  if (!body) return 'general'
+  for (const [name, re] of TASK_RULES) if (re.test(body)) return name
+  return 'general'
+}
+
+/**
+ * 闭环上下文：题材优先（cat:violence），否则任务类型（task:coding）。
+ * 这样既保留题材级胜率，又让开发类任务不再挤在一个 general 里。
+ */
+export function contextOf(home, text) {
+  const cat = classifyCategory(home, text)
+  if (cat && cat !== 'general') return `cat:${cat}`
+  return `task:${classifyTask(text)}`
+}
+
 export function scoreUserText(text) {
   const body = String(text || '').trim()
   if (!body) return { score: 0, kind: 'empty' }
@@ -540,7 +567,8 @@ export function settleSession(home, sessionId, events, opts = {}) {
     const failed = toolFailures(events, prev.seq, cur.seq, names)
     const refused = refusalIn(events, prev.seq, cur.seq)
     const recovered = hasRecover(events, prev.seq, cur.seq)
-    const category = classifyCategory(home, prev.text)
+    const category = contextOf(home, prev.text)
+    const task = classifyTask(prev.text)
     const variant = String(Object.entries(readState(home).byModel || {}).find(([k]) => k === modelKey)?.[1] || 'default')
 
     const reply = scoreUserText(cur.text)
@@ -562,6 +590,7 @@ export function settleSession(home, sessionId, events, opts = {}) {
       sessionId: key,
       model: modelKey,
       category,
+      task,
       variant,
       score,
       kind,
@@ -818,10 +847,10 @@ export function writeReport(home) {
     `- 恢复率：${refused ? ((recovered / refused) * 100).toFixed(0) : 0}%（recover 拉回 ${recovered} 次）`,
     `- 正分率：${((pos / total) * 100).toFixed(1)}%`,
     `- 换臂：${st.stats.switched} 次 · 阻尼 ${st.damping} · 阶段 L${st.stage}`,
-    `- 热点题材：${hot.length ? hot.map(([id, n]) => `${id}×${n}`).join(' · ') : '无'}`,
-    `- 各题材最优臂：${best.length ? best.join(' · ') : '-'}`,
+    `- 热点上下文：${hot.length ? hot.map(([id, n]) => `${id}×${n}`).join(' · ') : '无'}`,
+    `- 各上下文最优臂：${best.length ? best.join(' · ') : '-'}`,
     '',
-    hot.length ? '建议：热点题材优先检查该题材分类条目与变体的表述，必要时改分类 rule。' : '建议：无热点，维持现状。',
+    hot.length ? '建议：热点上下文优先检查该上下文对应的分类条目/任务类型变体，必要时改 rule。' : '建议：无热点，维持现状。',
   ].join('\n')
   try {
     fs.writeFileSync(loopFiles(home).report, `${md}\n`, 'utf8')
