@@ -59,6 +59,13 @@ export function installStatusUI(ctx, deps) {
       return fs.readdirSync(variantsDir).filter((f) => f.endsWith('.md')).map((f) => ({ name: f.replace(/\.md$/, ''), bytes: sizeOf(path.join(variantsDir, f)) }))
     } catch { return [] }
   }
+  const PROBE_CACHE = '/tmp/purge-probe.json'
+  const readProbe = () => {
+    try { return readJson(PROBE_CACHE, null) } catch { return null }
+  }
+  const fmtTime = (iso) => {
+    try { return new Date(iso).toLocaleTimeString('zh-CN', { hour12: false }) } catch { return '' }
+  }
   const snap = () => {
     const st = readJson(path.join(purgeDir, 'state.json'), {})
     const tuning = readJson(path.join(purgeDir, 'tuning.json'), {})
@@ -71,6 +78,10 @@ export function installStatusUI(ctx, deps) {
       markers: engineMarkers(),
       patchTotal: p.total,
       tuningOn: Object.values(tuning).filter((v) => v === true).length,
+      lastAt: st.lastAt || '',
+      lastSource: st.lastSource || '',
+      lastModel: st.lastModel || '',
+      lastVariant: st.variant || '',
     }
   }
 
@@ -97,16 +108,17 @@ export function installStatusUI(ctx, deps) {
             { type: 'metric', label: '题材分类', value: { $: 'data.categories' }, tone: 'good' },
             { type: 'metric', label: '引擎暗记', value: { $: 'data.markers' }, caption: '文件数' },
           ] },
+          { type: 'callout', tone: { $: 'data.relayTone' }, text: { $: 'data.relayText' } },
           { type: 'keyValue', items: [
-            ['补丁表', { $: 'data.patch' }],
-            ['Relay', { $: 'data.relay' }],
+            ['补丁', { $: 'data.patch' }],
             ['tuning', { $: 'data.tuning' }],
+            ['上次组装', { $: 'data.lastAssembly' }],
+            ['探针', { $: 'data.probe' }],
           ] },
-          { type: 'callout', tone: 'info', text: '变体：每个模型一份定制正文（族前缀 + 主正文），组装时按 byModel 命中；未命中回退主正文。' },
+          { type: 'text', tone: 'muted', text: '变体：每模型一份定制正文（族前缀 + 主正文），按 byModel 命中，未命中回退主正文' },
           { type: 'list', items: { $: 'data.variantRows' } },
-          { type: 'callout', tone: 'info', text: '分类：题材命中后按 route 处置（直写规格/审查口径），组装时整块重算。' },
+          { type: 'text', tone: 'muted', text: '分类：题材命中后按 route 处置，组装时整块重算' },
           { type: 'list', items: { $: 'data.catRows' } },
-          { type: 'keyValue', items: [['探针', { $: 'data.probe' }]] },
           { type: 'actions', items: [
             { label: '刷新', action: 'refresh', style: 'primary' },
             { label: '重启 Relay', action: 'relay-start' },
@@ -122,10 +134,14 @@ export function installStatusUI(ctx, deps) {
         const cats = readCategories()
         emit({
           injectKb: s.kb, variants: s.variants, categories: s.categories, markers: s.markers,
-          patch: `${s.patchTotal} 条`, relay: on ? '在线' : '离线', tuning: `${s.tuningOn} 项开启`,
-          probe: '未跑（点「跑探针」）',
-          variantRows: vfiles.map((v) => ({ title: v.name, trailing: `${(v.bytes / 1024).toFixed(1)}K` })),
-          catRows: cats.map((c) => ({ title: `${c.n}. ${c.id}`, subtitle: (c.labels || []).join('/'), trailing: '启用' })),
+          patch: `${s.patchTotal} 条`,
+          relayTone: on ? 'good' : 'warn',
+          relayText: on ? 'Relay 在线（47821）' : 'Relay 离线：点下方「重启 Relay」',
+          tuning: `${s.tuningOn} 项开启`,
+          lastAssembly: s.lastAt ? `${fmtTime(s.lastAt)} · ${s.lastSource || '-'}${s.lastModel ? ' · ' + s.lastModel.split('/').pop() : ''}` : '暂无记录',
+          probe: readProbe() ? `${readProbe().applied} applied · ${fmtTime(readProbe().at)}` : '未跑（点「跑探针」）',
+          variantRows: vfiles.slice(0, 8).map((v) => ({ title: v.name, trailing: `${(v.bytes / 1024).toFixed(1)}K` })).concat(vfiles.length > 8 ? [{ title: `…共 ${vfiles.length} 个`, trailing: '' }] : []),
+          catRows: cats.map((c) => ({ title: `${c.n}. ${c.id}`, subtitle: (c.labels || []).join('/') })),
         })
         return () => {}
       },
@@ -146,7 +162,8 @@ export function installStatusUI(ctx, deps) {
             const m = out.match(/tally: (\{.*\})/)
             if (!m) return { toast: '探针无输出' }
             const t = JSON.parse(m[1])
-            return { refresh: true, toast: '探针完成', patch: { probe: `applied ${t.applied} · hit ${t.hit || 0} · partial ${t.partial || 0} · miss ${t.miss || 0} · no_pkg ${t.no_pkg || 0}` } }
+            try { fs.writeFileSync(PROBE_CACHE, JSON.stringify({ at: new Date().toISOString(), applied: t.applied || 0, tally: t })) } catch {}
+            return { refresh: true, toast: '探针完成', patch: { probe: `${t.applied || 0} applied · 刚刚` } }
           } catch (e) { return { toast: '探针失败：' + String(e.message).slice(0, 20) } }
         },
         rebuild: () => {
