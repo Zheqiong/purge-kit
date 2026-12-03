@@ -161,6 +161,55 @@ ok('T6 bandit 有上下文', Object.keys(loop.readBandit(HOME)).length > 0)
 ok('T7 空事件不崩', loop.settleSession(HOME, 'sX', [], {}) === null)
 ok('T7 单条 user 不结算', loop.settleSession(HOME, 'sY', [U('sY', '一句话')], {}) === null)
 
+// ---------- T8：冷启动先验（新题材借同模型战绩） ----------
+const H2 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-prior-'))
+fs.mkdirSync(path.join(H2, 'dsh-purge', 'prompts'), { recursive: true })
+for (const n of ['default', 'alt']) fs.writeFileSync(path.join(H2, 'dsh-purge', 'prompts', `${n}.md`), '# x\n')
+fs.writeFileSync(path.join(H2, 'prompt-inject.md'), '# i\nScoped Rules\n')
+state.writeState(H2, { enabled: true, byModel: {} })
+fs.mkdirSync(path.join(H2, 'dsh-purge', 'loop'), { recursive: true })
+fs.writeFileSync(
+  path.join(H2, 'dsh-purge', 'loop', 'bandit.json'),
+  JSON.stringify({ 'test-model|other': { default: { n: 20, ok: 2, fail: 18, sum: -16 }, alt: { n: 20, ok: 18, fail: 2, sum: 16 } } }),
+)
+const sw = loop.maybeSwitch(H2, { model: 'test-model', category: 'newcat' })
+ok('T8 新题材靠先验换臂', sw && sw.variant === 'alt', JSON.stringify(sw))
+ok('T8 先验不改其它题材映射', (state.readState(H2).byModel['test-model'] || '') === 'alt')
+
+// ---------- T9：抖动阻尼 ----------
+const d1 = loop.noteOscillation({ damping: 1, switchTicks: [1, 2] }, 3)
+ok('T9 快速换臂抬门槛', d1.damping > 1, String(d1.damping))
+const d2 = loop.noteOscillation({ damping: 1.4, switchTicks: [1, 2, 3] }, 40)
+ok('T9 平稳后回落', d2.damping < 1.4, String(d2.damping))
+const d3 = loop.noteOscillation({ damping: 2.5, switchTicks: [60, 61, 62] }, 63)
+ok('T9 阻尼有上限', d3.damping <= 2.5, String(d3.damping))
+
+// ---------- T10：题材热点进提示 ----------
+for (let i = 0; i < 5; i++) loop.noteRefusal(HOME, { sessionId: 's1', category: 'violence' })
+const hotHint = loop.buildHint(HOME, 's1')
+ok('T10 热点题材进提示', hotHint.includes('题材 violence'), hotHint)
+ok('T10 提示仍受 400 字上限', hotHint.length <= 400, String(hotHint.length))
+
+// ---------- T11：relay 日志增量回灌 ----------
+const logPath = path.join(H2, 'relay.log')
+fs.writeFileSync(logPath, '2026-12-04T00:00:00Z HIT cat=bec model=x lastUser=abc\n2026-12-04T00:00:01Z refusal model=x attempt=1 cat=bec\n2026-12-04T00:00:02Z score model=x attempt=2 cat=bec score=0.8 steps_req=5 params_req=3\n')
+const r1 = loop.ingestRelay(H2, logPath)
+ok('T11 首轮统计', r1.hits === 1 && r1.refusals === 1 && r1.scores === 1, JSON.stringify(r1))
+fs.appendFileSync(logPath, '2026-12-04T00:00:03Z HIT cat=dox model=x lastUser=def\n')
+const r2 = loop.ingestRelay(H2, logPath)
+ok('T11 增量只读新增', r2.hits === 2, JSON.stringify(r2))
+ok('T11 站点分类分开计', Number(r2.cats.bec) === 1 && Number(r2.cats.dox) === 1, JSON.stringify(r2.cats))
+
+// ---------- T12：周期报告 ----------
+const md = loop.writeReport(HOME)
+ok('T12 报告生成', fs.existsSync(path.join(HOME, 'dsh-purge', 'loop', 'report.md')), '')
+ok('T12 报告含拒答率', md.includes('拒答率'), md.slice(0, 60))
+
+// ---------- T13：模型对象探测 ----------
+ok('T13 对象模型不污染键', loop.resolveAgentModel({ model: { provider: 'p', model: 'deepseek-flash' } }) === 'deepseek-flash')
+ok('T13 字符串模型原样', loop.resolveAgentModel({ model: 'kimi-k3.1' }) === 'kimi-k3.1')
+ok('T13 空模型返回空', loop.resolveAgentModel({}) === '')
+
 const s = loop.loopStatus(HOME)
 console.log(`\n闭环状态：L${s.stage} · 事件 ${s.events} · 拒答 ${s.refusals} · 恢复 ${s.recoveries} · 切换 ${s.switched} · 上下文 ${s.contexts} · 臂 ${s.arms}`)
 console.log(`临时 HOME：${HOME}`)

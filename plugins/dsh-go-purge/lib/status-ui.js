@@ -102,7 +102,13 @@ export function installStatusUI(ctx, deps) {
               ['补丁', `${applied()}/${patchTotal()}${p ? ' · ' + new Date(p.at).toLocaleTimeString('zh-CN', { hour12: false }) : ''}`],
               ['分类', `${c.length} 条`],
               ['上次组装', st.lastAt ? `${new Date(st.lastAt).toLocaleTimeString('zh-CN', { hour12: false })} · ${st.lastSource || '-'}` : '暂无'],
-              ['闭环', (() => { try { const l = loopStatus(home); return `L${l.stage} · ${l.contexts} 上下文 · 切换 ${l.switched}${l.hot.length ? ' · 热点 ' + l.hot.join(' ') : ''}` } catch { return '未启用' } })()],
+              ['闭环', (() => {
+                try {
+                  const l = loopStatus(home)
+                  const relay = l.relay && (l.relay.hits || l.relay.scores) ? ` · relay ${l.relay.hits}介入/${l.relay.refusals}拒` : ''
+                  return `L${l.stage} · ${l.contexts} 上下文 · 切换 ${l.switched} · 阻尼 ${l.damping}${relay}${l.hot.length ? ' · 热点 ' + l.hot.join(' ') : ''}`
+                } catch { return '未启用' }
+              })()],
               ['当前模型', st.lastModel ? st.lastModel.split('/').pop() : '-'],
             ]
           })(),
