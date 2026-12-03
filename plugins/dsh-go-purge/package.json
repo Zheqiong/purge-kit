@@ -66,6 +66,15 @@
             "session.tab",
             "features"
           ]
+        },
+        {
+          "id": "purge-cats",
+          "title": "分类明细",
+          "icon": "list",
+          "placement": [
+            "session.tab",
+            "features"
+          ]
         }
       ],
       "composer.actions": [

@@ -151,6 +151,23 @@ export function installStatusUI(ctx, deps) {
       },
     })
   } catch (e) { deps.warn && deps.warn('panel: ' + e.message) }
+
+  try {
+    ctx.dshGo.panel('purge-cats', {
+      view: () => ({
+        type: 'stack',
+        title: '分类明细',
+        children: [
+          { type: 'text', tone: 'muted', text: '组装时按标记块重算；改动下轮生效' },
+          { type: 'list', items: { $: 'data.rows' } },
+        ],
+      }),
+      data: (scope, emit) => {
+        emit({ rows: cats().map((c) => ({ title: `${c.n}. ${c.id}`, subtitle: `${(c.labels || []).join(' / ')} → ${c.route || ''}` })) })
+        return () => {}
+      },
+    })
+  } catch (e) { deps.warn && deps.warn('cats panel: ' + e.message) }
 }
 
 function __dirname0() { return '/root/.dsh/profiles/web/node_modules/dsh-go-purge' }
