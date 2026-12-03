@@ -73,7 +73,7 @@
           "id": "purge-relay-restart",
           "label": {
             "zh": "重启 Relay",
-            "en": "Restart relay"
+            "en": "Restart"
           },
           "icon": "restart"
         }
