@@ -25,6 +25,15 @@ export function installStatusUI(ctx, deps) {
   const relay = () => new Promise((res) => { const s = net.connect(47821, '127.0.0.1'); const done = (v) => { try { s.destroy() } catch {}; res(v) }; s.setTimeout(300); s.once('connect', () => done(true)); s.once('timeout', () => done(false)); s.once('error', () => done(false)) })
 
   try {
+    ctx.dshGo.on('purge-relay-restart', async () => {
+      if (await relay()) return { toast: 'Relay 已在线' }
+      try { const child = spawn('node', ['/sdcard/Download/DSH-Go/purge-relay.mjs'], { detached: true, stdio: 'ignore', env: process.env }); child.unref() } catch { return { toast: '启动失败' } }
+      await new Promise((r) => setTimeout(r, 900))
+      return (await relay()) ? { toast: 'Relay 已启动' } : { toast: '未起来，看 /tmp/relay-live.log' }
+    })
+  } catch (e) { deps.warn && deps.warn('action: ' + e.message) }
+
+  try {
     ctx.dshGo.strip('purge-strip', (scope, emit) => {
       const label = () => `破甲 v5 · ${variants().length}变体 · ${cats().length}分类`
       emit({ text: label(), icon: 'sparkle' })
@@ -48,6 +57,12 @@ export function installStatusUI(ctx, deps) {
             { type: 'metric', label: '变体', value: { $: 'data.variants' }, caption: '按模型映射' },
             { type: 'metric', label: '分类', value: { $: 'data.cats' }, caption: '题材规则' },
           ] },
+          { type: 'text', text: '注入层' },
+          { type: 'keyValue', items: { $: 'data.injectRows' } },
+          { type: 'text', text: '补丁层' },
+          { type: 'keyValue', items: { $: 'data.patchRows' } },
+          { type: 'text', text: 'Relay / tuning' },
+          { type: 'keyValue', items: { $: 'data.miscRows' } },
           { type: 'text', text: '引擎' },
           { type: 'keyValue', items: { $: 'data.engineRows' } },
           { type: 'steps', items: [
@@ -70,6 +85,7 @@ export function installStatusUI(ctx, deps) {
       }),
       data: async (scope, emit) => {
         const on = await relay()
+        const onLineRelay = on ? '在线 · 47821' : '离线'
         const v = variants()
         const c = cats()
         emit({
@@ -81,6 +97,32 @@ export function installStatusUI(ctx, deps) {
           cats: c.length,
           vrows: v.slice(0, 4).map((x) => ({ title: x.n, trailing: `${(x.b / 1024).toFixed(1)}K` })).concat(v.length > 4 ? [{ title: `…共 ${v.length} 个`, trailing: '' }] : []),
           catLine: c.map((x) => `${x.n} ${x.id}`).join(' · '),
+          injectRows: (() => {
+            const txt = (() => { try { return fs.readFileSync(inject, 'utf8') } catch { return '' } })()
+            const st = readJson(path.join(purgeDir, 'state.json'), {})
+            const mapped = Object.keys(st.byModel || {}).length
+            const v5 = txt.includes('逐项数一遍') ? 'v5' : 'v4 或更早'
+            return [
+              ['正文', `${(sizeOf(inject) / 1024).toFixed(1)} KB · ${txt.length} 字 · ${v5}`],
+              ['变体', `${v.length} 个文件 · ${mapped} 条映射`],
+              ['上次组装', st.lastAt ? `${new Date(st.lastAt).toLocaleTimeString('zh-CN', { hour12: false })} · ${st.lastSource || '-'}` : '暂无'],
+              ['当前模型', st.lastModel || '-'],
+            ]
+          })(),
+          patchRows: (() => {
+            const p = readJson(PROBE_CACHE, null)
+            const rows = [['总数/生效', `${applied()}/${patchTotal()}`]]
+            if (p) rows.push(['探针', `${new Date(p.at).toLocaleTimeString('zh-CN', { hour12: false })} · applied ${p.applied || 0}`])
+            return rows
+          })(),
+          miscRows: (() => {
+            const tuning = readJson(path.join(purgeDir, 'tuning.json'), {})
+            const on = Object.keys(tuning).filter((k) => tuning[k] === true)
+            return [
+              ['Relay', onLineRelay],
+              ['tuning', on.length ? on.join(' / ') : '全关'],
+            ]
+          })(),
           engineRows: (() => {
             const up = Math.round(process.uptime())
             const h = Math.floor(up / 3600), m = Math.floor((up % 3600) / 60)
