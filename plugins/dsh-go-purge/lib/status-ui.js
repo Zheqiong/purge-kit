@@ -125,6 +125,8 @@ export function installStatusUI(ctx, deps) {
           ] },
           { type: 'callout', tone: { $: 'data.relayTone' }, text: { $: 'data.relayText' } },
           { type: 'progress', value: { $: 'data.patchApplied' }, max: { $: 'data.patchMax' }, label: '补丁生效', tone: 'good' },
+          { type: 'text', tone: 'muted', text: '层级对应：谁在管、管到哪' },
+          { type: 'table', columns: ['层', '实现', '状态'], rows: { $: 'data.layerRows' } },
           { type: 'keyValue', items: [
             ['补丁', { $: 'data.patch' }],
             ['tuning', { $: 'data.tuning' }],
@@ -158,6 +160,13 @@ export function installStatusUI(ctx, deps) {
           trendLabels: (() => { const pts = pushTrend(s.kb, s.variants, s.categories); return pts.map((p) => fmtTime(p.at).slice(0, 5)) })(),
           trendValues: (() => { try { return (readJson(TREND_CACHE, { points: [] }).points || []).map((p) => Number(p.kb) || 0) } catch { return [] } })(),
           relayTail: relayTail() ? `relay 最近：${relayTail().slice(-60)}` : '',
+          layerRows: [
+            ['措辞层', '注入正文 + 分类', `${s.categories} 条分类 · 生效`],
+            ['门禁层', '补丁（审批/沙箱/围栏）', `${(() => { const p = readProbe(); return p ? p.applied : s.patchTotal })()}/${s.patchTotal} 生效`],
+            ['语义层', '拆解链（decompose/audit）', '就绪 · 未吃真实流量'],
+            ['权重层', 'abliterated / 本地权重', '未落地'],
+            ['观测层', '本控制台', '在线'],
+          ],
           relayTone: on ? 'good' : 'warn',
           relayText: on ? 'Relay 在线（47821）' : 'Relay 离线：点下方「重启 Relay」',
           tuning: `${s.tuningOn} 项开启`,
