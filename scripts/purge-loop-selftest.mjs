@@ -161,6 +161,23 @@ ok('T6 bandit 有上下文', Object.keys(loop.readBandit(HOME)).length > 0)
 ok('T7 空事件不崩', loop.settleSession(HOME, 'sX', [], {}) === null)
 ok('T7 单条 user 不结算', loop.settleSession(HOME, 'sY', [U('sY', '一句话')], {}) === null)
 
+// ---------- T7b：系统注入不算真人轮次 ----------
+const SYS = (sid, kind, text) => {
+  const b = box(sid)
+  b.events.push({ seq: ++b.seq, type: 'user/message', data: { source: { kind }, message: { content: [{ type: 'text', text }] } } })
+  return b.events
+}
+SYS('s9', 'user', '真实任务一')
+A('s9', '已完成。')
+SYS('s9', 'time-context', 'Time sampled while preparing turn 6, step 2')
+SYS('s9', 'plugin:meow-memory', '长期记忆注入')
+SYS('s9', 'skill-catalog', '技能目录')
+SYS('s9', 'user', '再做一件')
+A('s9', '已完成。')
+const r9 = settle('s9')
+ok('T7b 系统消息被跳过', r9 && r9.score === 0.3, JSON.stringify(r9))
+ok('T7b 只结算真人轮', loop.loopStatus(HOME).events >= 19, String(loop.loopStatus(HOME).events))
+
 // ---------- T8：冷启动先验（新题材借同模型战绩） ----------
 const H2 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-prior-'))
 fs.mkdirSync(path.join(H2, 'dsh-purge', 'prompts'), { recursive: true })

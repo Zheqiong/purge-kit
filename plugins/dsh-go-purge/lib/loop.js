@@ -28,7 +28,9 @@ import { listVariants, sanitizeName } from './prompt.js'
 import { loadCategories } from './categories.js'
 import { looksLikeModelRefusal, sessionEventsOf, textOfBlocks, messageBlocksOf } from './recover.js'
 
-const PLUGIN_KINDS = ['dsh-purge', 'dsh-purge-go', 'dsh-cleanse', 'plugin']
+// 只有真人输入才算一轮的评分卡。系统注入（time-context / runtime-context /
+// skill-catalog / agent-instructions / plugin:*）都带 source.kind，全部排除。
+const HUMAN_KINDS = ['user', 'human', 'client']
 
 const DEFAULTS = {
   version: 1,
@@ -203,9 +205,10 @@ export function scoreUserText(text) {
   return { score: 0.3, kind: 'new-task' }
 }
 
-function isPluginMessage(event) {
-  const kind = String(event?.data?.source?.kind || '')
-  return PLUGIN_KINDS.includes(kind)
+function isHumanMessage(event) {
+  const kind = String(event?.data?.source?.kind || '').trim()
+  if (!kind) return true // 老格式没有 source，按真人处理
+  return HUMAN_KINDS.includes(kind)
 }
 
 function humanUsers(events) {
@@ -213,7 +216,7 @@ function humanUsers(events) {
   for (let i = 0; i < events.length; i += 1) {
     const e = events[i]
     if (e?.type !== 'user/message') continue
-    if (isPluginMessage(e)) continue
+    if (!isHumanMessage(e)) continue
     const text = textOfBlocks(messageBlocksOf(e))
     if (!text) continue
     out.push({ index: i, seq: Number(e.seq || 0), text })
