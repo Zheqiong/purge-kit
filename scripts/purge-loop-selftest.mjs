@@ -214,6 +214,19 @@ ok('T7e 全负回基线', bl && bl.to === 'default', JSON.stringify(bl))
 ok('T7e 映射已清空', (state.readState(H4).byModel['test-model'] || 'default') === 'default')
 ok('T7e 日志记录', fs.readFileSync(path.join(H4, 'dsh-purge', 'loop', 'journal.md'), 'utf8').includes('baseline'))
 
+// ---------- T7f：重启不重放 ----------
+U('s11', '第一件事')
+A('s11', '做完了')
+U('s11', '第二件事')
+A('s11', '做完了')
+const r11a = settle('s11')
+const before11 = fs.readFileSync(path.join(HOME, 'dsh-purge', 'loop', 'events.jsonl'), 'utf8').split('\n').filter(Boolean).length
+loop.__resetActive() // 模拟重启
+const r11b = settle('s11')
+const after11 = fs.readFileSync(path.join(HOME, 'dsh-purge', 'loop', 'events.jsonl'), 'utf8').split('\n').filter(Boolean).length
+ok('T7f 首次结算有效', Boolean(r11a), JSON.stringify(r11a))
+ok('T7f 重启后不重放', r11b === null && after11 === before11, `r=${JSON.stringify(r11b)} ${before11}->${after11}`)
+
 // ---------- T8：冷启动先验（新题材借同模型战绩） ----------
 const H2 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-prior-'))
 fs.mkdirSync(path.join(H2, 'dsh-purge', 'prompts'), { recursive: true })

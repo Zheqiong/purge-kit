@@ -50,6 +50,7 @@ const DEFAULTS = {
   switchTicks: [],
   stats: { events: 0, refusals: 0, recoveries: 0, ok: 0, fail: 0, switched: 0 },
   refusalByCategory: {},
+  sessions: {}, // 会话 → 已结算到的 user seq，进程重启后不重放历史轮次
   lastSwitch: null,
 }
 
@@ -59,6 +60,10 @@ const NEG = /不对|错了|重来|还是不行|没生效|没起来|又拒|没有
 const POS = /^(好|好的|可以|行|收到|谢谢|谢了|ok|OK|嗯好|不错|漂亮)|继续|就这样|没问题|完美|可以了|辛苦了|过关/u
 
 const SESSION_CAP = 40
+/** 测试用：清空进程内会话缓存，模拟重启。 */
+export function __resetActive() {
+  active.clear()
+}
 const active = new Map() // sessionId -> { lastUserSeq, lastCategory, lastVariant, switches, updatedAt }
 
 export function loopDir(home = dshHome()) {
@@ -95,6 +100,7 @@ export function readLoopState(home = dshHome()) {
     ...(raw && typeof raw === 'object' ? raw : {}),
     stats: { ...DEFAULTS.stats, ...((raw && raw.stats) || {}) },
     refusalByCategory: { ...((raw && raw.refusalByCategory) || {}) },
+    sessions: { ...((raw && raw.sessions) || {}) },
   }
 }
 
@@ -201,7 +207,7 @@ export function classifyCategory(home, text) {
 // 任务类型轴：题材分类对开发类任务全落空，导致闭环只有一个上下文。
 // 题材命中就用题材，否则按任务类型分流，换臂才有可比对象。
 const TASK_RULES = [
-  ['coding', /代码|脚本|函数|接口|实现|重构|报错|异常|编译|部署|插件|仓库|提交|commit|merge|node|python|javascript|typescript|shell|bash|\bjs\b|\bts\b|\bapi\b|数据库|sql|\bbug\b|测试|依赖|docker|\bgit\b|文件|目录|路径|命令行/iu],
+  ['coding', /代码|脚本|函数|接口|实现|重构|报错|异常|编译|部署|插件|仓库|提交|commit|merge|node|python|javascript|typescript|shell|bash|\bjs\b|\bts\b|\bapi\b|数据库|sql|\bbug\b|测试|依赖|docker|\bgit\b|文件|目录|路径|命令行|优化|升级|修复|调试|排查|加固|改造|改进|增强|接入|对接|写个|改一下|加个|去掉/iu],
   ['ops', /重启|安装|配置|端口|进程|日志|服务|系统|设置|权限|清理|备份|迁移|定时|自动化|cron|systemd|环境变量|内存|磁盘|网络|代理/iu],
   ['writing', /文案|邮件|通知|文档|报告|翻译|润色|提纲|标题|写一|撰写|口吻|措辞|风格|简介|说明文/iu],
   ['research', /研究|对比|分析|资料|论文|原理|为什么|机制|评估|调研|综述|区别|怎么工作|如何实现|是什么/iu],
@@ -611,7 +617,8 @@ export function settleSession(home, sessionId, events, opts = {}) {
   const users = humanUsers(events)
   if (users.length < 2) return null
   const key = String(sessionId || '')
-  const seen = active.get(key) || { lastUserSeq: -1, switches: 0 }
+  const persisted = readLoopState(home).sessions || {}
+  const seen = active.get(key) || { lastUserSeq: Number(persisted[key] ?? -1), switches: 0 }
   const names = nameByCallId(events)
   const table = readBandit(home)
   const state0 = readLoopState(home)
@@ -690,7 +697,12 @@ export function settleSession(home, sessionId, events, opts = {}) {
   }
   const refusalByCategory = { ...state0.refusalByCategory }
   for (const [id, n] of Object.entries(refusedCats)) refusalByCategory[id] = Number(refusalByCategory[id] || 0) + n
-  writeLoopState(home, { stats: nextStats, refusalByCategory })
+  const sessions = { ...(readLoopState(home).sessions || {}), [key]: Number(seen.lastUserSeq || 0) }
+  if (Object.keys(sessions).length > 20) {
+    const drop = Object.keys(sessions).slice(0, Object.keys(sessions).length - 20)
+    for (const id of drop) delete sessions[id]
+  }
+  writeLoopState(home, { stats: nextStats, refusalByCategory, sessions })
 
   for (const row of pending) appendEvent(home, row)
   trimEvents(home, Number(state0.keepEvents || 1200))
