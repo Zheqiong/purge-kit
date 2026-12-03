@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { spawn, execFileSync } from 'node:child_process'
+import { loadCategories } from './categories.js'
 
 const ENGINE = '/opt/dsh/node_modules/@deepseek-ai'
 const PATCH_TABLE = '/root/.dsh/profiles/web/node_modules/dsh-go-purge/patches/patches.json'
@@ -18,7 +19,7 @@ export function installStatusUI(ctx, deps) {
   const vdir = path.join(purgeDir, 'prompts')
 
   const variants = () => { try { return fs.readdirSync(vdir).filter((f) => f.endsWith('.md')).map((f) => ({ n: f.replace(/\.md$/, ''), b: sizeOf(path.join(vdir, f)) })) } catch { return [] } }
-  const cats = () => { try { return (readJson(path.join(purgeDir, 'categories.json'), { entries: [] }).entries || []).filter((e) => e && !e.removed && e.enabled !== false) } catch { return [] } }
+  const cats = () => { try { return loadCategories(home).entries.filter((e) => e && !e.removed && e.enabled !== false) } catch { return [] } }
   const markers = () => { try { let n = 0; for (const d of fs.readdirSync(ENGINE)) { try { if (fs.readFileSync(path.join(ENGINE, d, 'lib', 'index.js'), 'utf8').includes('dsh-purge')) n++ } catch {} } return n } catch { return 0 } }
   const patchTotal = () => { try { return readJson(PATCH_TABLE, []).length } catch { return 0 } }
   const applied = () => { const p = readJson(PROBE_CACHE, null); return p ? (p.applied || 0) : patchTotal() }
