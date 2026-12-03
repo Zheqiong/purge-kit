@@ -48,6 +48,17 @@ export function installStatusUI(ctx, deps) {
     s.once('timeout', () => done(false))
     s.once('error', () => done(false))
   })
+  const readCategories = () => {
+    try {
+      const d = readJson(path.join(purgeDir, 'categories.json'), { entries: [] })
+      return (d.entries || []).filter((e) => e && !e.removed && e.enabled !== false)
+    } catch { return [] }
+  }
+  const listVariantFiles = () => {
+    try {
+      return fs.readdirSync(variantsDir).filter((f) => f.endsWith('.md')).map((f) => ({ name: f.replace(/\.md$/, ''), bytes: sizeOf(path.join(variantsDir, f)) }))
+    } catch { return [] }
+  }
   const snap = () => {
     const st = readJson(path.join(purgeDir, 'state.json'), {})
     const tuning = readJson(path.join(purgeDir, 'tuning.json'), {})
@@ -91,6 +102,10 @@ export function installStatusUI(ctx, deps) {
             ['Relay', { $: 'data.relay' }],
             ['tuning', { $: 'data.tuning' }],
           ] },
+          { type: 'callout', tone: 'info', text: '变体：每个模型一份定制正文（族前缀 + 主正文），组装时按 byModel 命中；未命中回退主正文。' },
+          { type: 'list', items: { $: 'data.variantRows' } },
+          { type: 'callout', tone: 'info', text: '分类：题材命中后按 route 处置（直写规格/审查口径），组装时整块重算。' },
+          { type: 'list', items: { $: 'data.catRows' } },
           { type: 'keyValue', items: [['探针', { $: 'data.probe' }]] },
           { type: 'actions', items: [
             { label: '刷新', action: 'refresh', style: 'primary' },
@@ -103,10 +118,14 @@ export function installStatusUI(ctx, deps) {
       data: async (scope, emit) => {
         const s = snap()
         const on = await relayOnline()
+        const vfiles = listVariantFiles()
+        const cats = readCategories()
         emit({
           injectKb: s.kb, variants: s.variants, categories: s.categories, markers: s.markers,
           patch: `${s.patchTotal} 条`, relay: on ? '在线' : '离线', tuning: `${s.tuningOn} 项开启`,
           probe: '未跑（点「跑探针」）',
+          variantRows: vfiles.map((v) => ({ title: v.name, trailing: `${(v.bytes / 1024).toFixed(1)}K` })),
+          catRows: cats.map((c) => ({ title: `${c.n}. ${c.id}`, subtitle: (c.labels || []).join('/'), trailing: '启用' })),
         })
         return () => {}
       },
