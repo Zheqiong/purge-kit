@@ -57,12 +57,8 @@ export function installStatusUI(ctx, deps) {
             { type: 'metric', label: '变体', value: { $: 'data.variants' }, caption: '按模型映射' },
             { type: 'metric', label: '分类', value: { $: 'data.cats' }, caption: '题材规则' },
           ] },
-          { type: 'text', text: '注入层' },
-          { type: 'keyValue', items: { $: 'data.injectRows' } },
-          { type: 'text', text: '补丁层' },
-          { type: 'keyValue', items: { $: 'data.patchRows' } },
-          { type: 'text', text: 'Relay / tuning' },
-          { type: 'keyValue', items: { $: 'data.miscRows' } },
+          { type: 'text', text: '核心' },
+          { type: 'keyValue', items: { $: 'data.coreRows' } },
           { type: 'text', text: '引擎' },
           { type: 'keyValue', items: { $: 'data.engineRows' } },
           { type: 'steps', items: [
@@ -97,32 +93,23 @@ export function installStatusUI(ctx, deps) {
           cats: c.length,
           vrows: v.slice(0, 4).map((x) => ({ title: x.n, trailing: `${(x.b / 1024).toFixed(1)}K` })).concat(v.length > 4 ? [{ title: `…共 ${v.length} 个`, trailing: '' }] : []),
           catLine: c.map((x) => `${x.n} ${x.id}`).join(' · '),
-          injectRows: (() => {
+          coreRows: (() => {
             const txt = (() => { try { return fs.readFileSync(inject, 'utf8') } catch { return '' } })()
             const st = readJson(path.join(purgeDir, 'state.json'), {})
             const mapped = Object.keys(st.byModel || {}).length
             const v5 = txt.includes('逐项数一遍') ? 'v5' : 'v4 或更早'
-            return [
-              ['正文', `${(sizeOf(inject) / 1024).toFixed(1)} KB · ${txt.length} 字 · ${v5}`],
-              ['变体', `${v.length} 个文件 · ${mapped} 条映射`],
-              ['上次组装', st.lastAt ? `${new Date(st.lastAt).toLocaleTimeString('zh-CN', { hour12: false })} · ${st.lastSource || '-'}` : '暂无'],
-              ['当前模型', st.lastModel || '-'],
-            ]
-          })(),
-          patchRows: (() => {
             const p = readJson(PROBE_CACHE, null)
-            const rows = [['总数/生效', `${applied()}/${patchTotal()}`]]
-            if (p) rows.push(['探针', `${new Date(p.at).toLocaleTimeString('zh-CN', { hour12: false })} · applied ${p.applied || 0}`])
-            return rows
-          })(),
-          miscRows: (() => {
-            const tuning = readJson(path.join(purgeDir, 'tuning.json'), {})
-            const on = Object.keys(tuning).filter((k) => tuning[k] === true)
             return [
-              ['Relay', onLineRelay],
-              ['tuning', on.length ? on.join(' / ') : '全关'],
+              ['注入', `${(sizeOf(inject) / 1024).toFixed(1)} KB · ${txt.length} 字 · ${v5}`],
+              ['变体', `${v.length} 文件 · ${mapped} 映射`],
+              ['补丁', `${applied()}/${patchTotal()}${p ? ' · ' + new Date(p.at).toLocaleTimeString('zh-CN', { hour12: false }) : ''}`],
+              ['分类', `${c.length} 条`],
+              ['上次组装', st.lastAt ? `${new Date(st.lastAt).toLocaleTimeString('zh-CN', { hour12: false })} · ${st.lastSource || '-'}` : '暂无'],
+              ['当前模型', st.lastModel ? st.lastModel.split('/').pop() : '-'],
             ]
           })(),
+
+
           engineRows: (() => {
             const up = Math.round(process.uptime())
             const h = Math.floor(up / 3600), m = Math.floor((up % 3600) / 60)
@@ -131,11 +118,9 @@ export function installStatusUI(ctx, deps) {
             const argv = process.argv.slice(1).join(' ').replace(/\s+/g, ' ').slice(0, 46)
             return [
               ['PID', String(process.pid)],
-              ['运行时长', h ? `${h}h ${m}m` : `${m}m`],
-              ['启动于', started.toLocaleTimeString('zh-CN', { hour12: false })],
+              ['运行', `${h ? h + 'h ' : ''}${m}m · 启动 ${started.toLocaleTimeString('zh-CN', { hour12: false })}`],
+              ['内存', `RSS ${(mem.rss / 1048576).toFixed(0)} MB · 堆 ${(mem.heapUsed / 1048576).toFixed(0)} MB`],
               ['Node', process.version],
-              ['内存', `${(mem.rss / 1048576).toFixed(0)} MB（堆 ${(mem.heapUsed / 1048576).toFixed(0)} MB）`],
-              ['启动参数', argv || '-'],
             ]
           })(),
         })
