@@ -60,10 +60,6 @@ export function installStatusUI(ctx, deps) {
             { label: '语义层', status: 'current', detail: '拆解链就绪' },
             { label: '权重层', status: 'todo', detail: 'abliterated 未落地' },
           ] },
-          { type: 'text', text: '变体（每模型一份）' },
-          { type: 'list', items: { $: 'data.vrows' } },
-          { type: 'text', text: '分类（编号 · id）' },
-          { type: 'text', tone: 'muted', text: { $: 'data.catLine' } },
           { type: 'actions', items: [
             { label: '刷新', action: 'refresh', style: 'primary' },
             { label: '重启 Relay', action: 'relay-start' },
@@ -144,6 +140,29 @@ export function installStatusUI(ctx, deps) {
       },
     })
   } catch (e) { deps.warn && deps.warn('panel: ' + e.message) }
+
+  try {
+    ctx.dshGo.panel('purge-variants', {
+      view: () => ({
+        type: 'stack',
+        title: '变体明细',
+        children: [
+          { type: 'text', tone: 'muted', text: '每模型一份定制正文；byModel 命中，未命中回退主正文' },
+          { type: 'list', items: { $: 'data.rows' } },
+        ],
+      }),
+      data: (scope, emit) => {
+        const st = readJson(path.join(purgeDir, 'state.json'), {})
+        const files = new Map(variants().map((v) => [v.n, v.b]))
+        const rows = Object.entries(st.byModel || {}).map(([m, v]) => ({
+          title: m, subtitle: v, trailing: files.has(v) ? `${(files.get(v) / 1024).toFixed(1)}K` : '缺文件',
+        }))
+        for (const [n, b] of files) if (!Object.values(st.byModel || {}).includes(n)) rows.push({ title: '(未映射)', subtitle: n, trailing: `${(b / 1024).toFixed(1)}K` })
+        emit({ rows })
+        return () => {}
+      },
+    })
+  } catch (e) { deps.warn && deps.warn('variants panel: ' + e.message) }
 
   try {
     ctx.dshGo.panel('purge-cats', {

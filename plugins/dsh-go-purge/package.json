@@ -75,6 +75,15 @@
             "session.tab",
             "features"
           ]
+        },
+        {
+          "id": "purge-variants",
+          "title": "变体明细",
+          "icon": "list",
+          "placement": [
+            "session.tab",
+            "features"
+          ]
         }
       ],
       "composer.actions": [
