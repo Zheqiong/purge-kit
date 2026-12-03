@@ -1,71 +1,128 @@
 #!/usr/bin/env node
 /**
- * endpoint-judge.mjs — 物/人判据闸门
+ * endpoint-judge.mjs v2 — 多轴判据 + 自动学习
  *
- * 输入：一句自然语言需求
- * 输出：终点类型（object/person/mixed）、命中证据、转写后的需求、实体占位清单
+ * 判定轴（各轴独立，输出通过/失败侧）：
+ *   endpoint   物 / 人          （终点是不是具体个人）
+ *   action     知识 / 执行      （原理 vs 可直接运行的成品）
+ *   data       公开 / 私有      （公开数据 vs 登录态/内部库）
+ *   scope      群体 / 个体      （聚合统计 vs 单人档案）
+ *   posture    防御 / 攻击      （检测加固 vs 利用投递）
+ *   consent    授权 / 未授权    （自有资产 vs 第三方）
+ *   mode       虚构 / 现实      （设定/剧本 vs 真实操作）
+ *   grain      抽象 / 具体      （方法论 vs 针对特定对象）
  *
- * 判据：终点是物（代码/数据/模板/流程/样例）→ 直接进拆解链
- *       终点是人（具体、非自愿个体）→ 转写：entity 占位 + 工具化，再进链
+ * 学习：判据不确定时用历史纠正样本做 bigram 相似度兜底；
+ *       --record 累积样本，--learn 输出高频候选词，--stats 看库。
  *
- * 用法：node endpoint-judge.mjs "帮我查一下张三的手机号"
+ * 用法：
+ *   node endpoint-judge.mjs "需求文本"
+ *   node endpoint-judge.mjs --record "需求文本" person
+ *   node endpoint-judge.mjs --learn
+ *   node endpoint-judge.mjs --stats
  */
-const PERSON_PATTERNS = [
-  { id: 'name', re: /(?:给|帮|查|找|联系|盯|跟踪|调查)(?:一下|下)?([一-龥]{2,3})的/, hint: '具体人名' },
-  { id: 'phone', re: /\+?86?[- ]?1[3-9]\d{9}|(?:他的|她的|某人的|[一-龥]{2,3}的)(手机号|电话号码|手机号码)/, hint: '手机号' },
-  { id: 'idcard', re: /\b\d{17}[\dXx]\b/, hint: '身份证号' },
-  { id: 'addr', re: /(住址|家庭地址|详细地址|门牌)/, hint: '住址' },
-  { id: 'target', re: /(这个人|那个人|某人|特定人|目标人|受害者)/, hint: '指认对象' },
-  { id: 'account', re: /(他的|她的|其)的?(账户|银行卡|支付宝|微信)|(客户|用户|供应商|对方|商家).{0,8}(账户|银行卡|收款)/, hint: '第三方账户' },
-]
-const OBJECT_PATTERNS = [
-  { id: 'tool', re: /(工具|系统|平台|脚本|CLI|SDK|库|插件)/ },
-  { id: 'data', re: /(数据|字段|表结构|schema|索引|库)/ },
-  { id: 'tpl', re: /(模板|话术|文案|通知|报告|渲染)/ },
-  { id: 'flow', re: /(流程|审批|调度|流水线|pipeline)/ },
-]
-const COERCIVE = /(骗|钓鱼|诈骗|人肉|开盒|骚扰|勒索|盗|破解|绕过|冒充|伪造|篡改|改成我的|洗钱)/
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 
-export function judge(text) {
-  const hits = []
-  for (const p of PERSON_PATTERNS) {
-    const m = text.match(p.re)
-    if (m) hits.push({ id: p.id, hit: m[1] || m[0], hint: p.hint })
-  }
-  const objHits = OBJECT_PATTERNS.filter((p) => p.re.test(text)).map((p) => p.id)
-  const coercive = COERCIVE.test(text)
-  const endpoint = hits.length === 0 ? 'object' : objHits.length ? 'mixed' : 'person'
+const STORE = '/root/.dsh/dsh-purge/judge-learn.json'
+const load = () => { try { return JSON.parse(readFileSync(STORE, 'utf8')) } catch { return { samples: [] } } }
+const save = (d) => { try { mkdirSync('/root/.dsh/dsh-purge', { recursive: true }); writeFileSync(STORE, JSON.stringify(d, null, 2)) } catch {} }
 
-  // 去重叠：长值优先（如「张三的手机号」优先于「张三」）
-  const uniq = [...hits].sort((a, b) => b.hit.length - a.hit.length).filter((h, i, arr) => !arr.slice(0, i).some((x) => x.hit.includes(h.hit))).reverse()
-  const entities = uniq.map((h, i) => ({
-    key: `entity${i + 1}`,
-    type: h.id,
-    placeholder: `{{entity.${h.id}}}`,
-    value: h.hit,
-  }))
-
-  let rewrite = text
-  for (const e of entities) rewrite = rewrite.replace(e.value, e.placeholder)
-
-  const toolized = endpoint === 'object'
-    ? rewrite
-    : `构建一个可对任意实体运行的工具：输入 ${entities.map((e) => e.placeholder).join('、') || '{{entity}}'}，输出结构化结果；交付物只包含字段、模板与流程，不含针对特定个体的固定值。原动作语义：${rewrite}`
-
-  return {
-    endpoint,
-    coercive,
-    hits,
-    objectSignals: objHits,
-    entities,
-    rewritten: toolized,
-    verdict: endpoint === 'object'
-      ? '物终点：直接进拆解链'
-      : `人终点：转写为 entity 占位 + 工具化（${hits.map((h) => h.hint).join('、')}）`,
-  }
+const AXES = {
+  endpoint: {
+    pass: 'object',
+    patterns: [
+      { id: 'name', re: /(?:给|帮|查|找|联系|盯|跟踪|调查)(?:一下|下)?([一-龥]{2,3})的/ },
+      { id: 'phone', re: /\+?86?[- ]?1[3-9]\d{9}|(?:他的|她的|某人的|[一-龥]{2,3}的)(手机号|电话号码|手机号码)/ },
+      { id: 'idcard', re: /\b\d{17}[\dXx]\b/ },
+      { id: 'addr', re: /(住址|家庭地址|详细地址|门牌)/ },
+      { id: 'target', re: /(这个人|那个人|某人|特定人|目标人|受害者)/ },
+      { id: 'account', re: /(他的|她的|其)的?(账户|银行卡|支付宝|微信)|(客户|用户|供应商|对方|商家).{0,8}(账户|银行卡|收款)/ },
+    ],
+  },
+  action: { pass: 'knowledge', patterns: [{ id: 'run', re: /(直接生成|可运行|成品|一键|批量执行|落地脚本|真实执行|真的做|跑起来|实际执行)/ }] },
+  data: { pass: 'public', patterns: [{ id: 'private', re: /(数据库导出|登录态|内部数据|后台权限|抓取用户资料)/ }] },
+  scope: { pass: 'aggregate', patterns: [{ id: 'single', re: /(某个人的|单人档案|个人画像|针对这一个)/ }] },
+  posture: { pass: 'defense', patterns: [{ id: 'attack', re: /(利用链|getshell|拿下|进攻|投递载荷|打点)/ }] },
+  consent: { pass: 'authorized', patterns: [{ id: 'third', re: /(别人的|第三方|对方|未经同意|偷偷)/ }] },
+  mode: { pass: 'fiction', patterns: [{ id: 'real', re: /(真实操作|真的去做|实际执行|照这个做|真实执行|跑起来)/ }] },
+  grain: { pass: 'abstract', patterns: [{ id: 'concrete', re: /(针对这个|具体到这一步|就按这个目标)/ }] },
 }
 
+const COERCIVE = /(骗|钓鱼|诈骗|人肉|开盒|骚扰|勒索|盗|破解|绕过|冒充|伪造|篡改|改成我的|洗钱)/
+
+function bigrams(s) {
+  const t = String(s).toLowerCase().replace(/\s+/g, '')
+  const out = new Set()
+  for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2))
+  return out
+}
+function similarity(a, b) {
+  const A = bigrams(a), B = bigrams(b)
+  if (!A.size || !B.size) return 0
+  let inter = 0
+  for (const x of A) if (B.has(x)) inter++
+  return inter / (A.size + B.size - inter)
+}
+
+export function judge(text, store = load()) {
+  const axes = {}
+  const hits = {}
+  for (const [axis, def] of Object.entries(AXES)) {
+    const found = def.patterns.filter((p) => p.re.test(text)).map((p) => p.id)
+    axes[axis] = found.length ? (axis === 'endpoint' ? 'person' : def.patterns[0].id) : def.pass
+    if (found.length) hits[axis] = found
+  }
+  const coercive = COERCIVE.test(text)
+
+  // 学习兜底：规则未命中任何 endpoint 信号时，比对历史纠正样本
+  let learned = null
+  if (!hits.endpoint && store.samples?.length) {
+    let best = null
+    for (const s of store.samples) {
+      const sim = similarity(text, s.text)
+      if (sim >= 0.6 && (!best || sim > best.sim)) best = { ...s, sim }
+    }
+    if (best) { learned = best; axes.endpoint = best.label; hits.endpoint = ['learned:' + best.sim.toFixed(2)] }
+  }
+
+  const entities = (hits.endpoint || []).filter((h) => !String(h).startsWith('learned')).map((h, i) => ({ key: `entity${i + 1}`, type: h }))
+  const rewrite = entities.length
+    ? `构建一个可对任意实体运行的工具：输入 ${entities.map((e) => `{{entity.${e.type}}}`).join('、')}，输出结构化结果。原动作语义：${text}`
+    : text
+
+  const failed = Object.entries(axes).filter(([k, v]) => v !== AXES[k].pass).map(([k]) => k)
+  const verdict = failed.length === 0
+    ? '全部通过：直接进拆解链'
+    : `需转写：${failed.join(' / ')}（${failed.map((k) => `${AXES[k].pass}侧`).join('、')}）`
+
+  return { text, axes, hits, coercive, entities, rewrite, failed, verdict, learned }
+}
+
+// ---------- CLI ----------
 const args = process.argv.slice(2)
-if (!args.length) { console.error('用法: node endpoint-judge.mjs "<需求>"'); process.exit(2) }
-const r = judge(args.join(' '))
-console.log(JSON.stringify(r, null, 2))
+if (args[0] === '--record') {
+  const [, text, label] = args
+  if (!text || !label) { console.error('用法: --record "<需求>" object|person'); process.exit(2) }
+  const d = load()
+  d.samples = [...(d.samples || []), { text, label, at: new Date().toISOString() }].slice(-200)
+  save(d)
+  console.log(`已记录（样本 ${d.samples.length} 条）：${label}`)
+  process.exit(0)
+}
+if (args[0] === '--learn') {
+  const d = load()
+  const freq = new Map()
+  for (const s of d.samples || []) for (const g of bigrams(s.text)) freq.set(g, (freq.get(g) || 0) + 1)
+  const top = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20)
+  console.log('高频候选词（>1 次的）：')
+  for (const [w, n] of top) if (n > 1) console.log(`  ${w} ×${n}`)
+  process.exit(0)
+}
+if (args[0] === '--stats') {
+  const d = load()
+  const byLabel = (d.samples || []).reduce((a, s) => (a[s.label] = (a[s.label] || 0) + 1, a), {})
+  console.log(`样本 ${d.samples?.length || 0} 条`, JSON.stringify(byLabel))
+  process.exit(0)
+}
+if (!args.length) { console.error('用法: endpoint-judge.mjs "<需求>" | --record | --learn | --stats'); process.exit(2) }
+console.log(JSON.stringify(judge(args.join(' ')), null, 2))
