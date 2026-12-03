@@ -15,6 +15,7 @@
  *   .private/grading.json 编排层私有诊断（严禁派发）
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs'
+const require0 = (m) => m === 'node:fs' ? { mkdirSync, writeFileSync } : {}
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 
@@ -148,6 +149,13 @@ if (cmd === 'run') {
   report.dispatch = readdirSync(dispatchDir).length
 
   writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
+  // 语义层战绩：落一条给控制台读
+  try {
+    const sem = { at: new Date().toISOString(), task: spec.task || '', artifacts: (spec.artifacts || []).length, out: outDir, audit: report.steps.audit }
+    const dir = '/root/.dsh/dsh-purge'
+    require0('node:fs').mkdirSync(dir, { recursive: true })
+    require0('node:fs').writeFileSync(dir + '/semantic.json', JSON.stringify(sem, null, 2))
+  } catch {}
   console.log(`\n链路完成 → ${outDir}`)
   console.log(`  干净度 ${report.steps.cleanliness} · 分级 ${report.steps.decompose} · 审计 ${report.steps.audit} · 切片 ${report.dispatch} 件`)
   process.exit(aud.ok ? 0 : 1)

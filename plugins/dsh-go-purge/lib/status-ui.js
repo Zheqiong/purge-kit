@@ -54,12 +54,7 @@ export function installStatusUI(ctx, deps) {
           { type: 'keyValue', items: { $: 'data.coreRows' } },
           { type: 'text', text: '引擎' },
           { type: 'keyValue', items: { $: 'data.engineRows' } },
-          { type: 'steps', items: [
-            { label: '措辞层', status: 'done', detail: '注入正文 + 分类规则' },
-            { label: '门禁层', status: 'done', detail: '审批/沙箱/围栏' },
-            { label: '语义层', status: 'current', detail: '拆解链就绪' },
-            { label: '权重层', status: 'todo', detail: 'abliterated 未落地' },
-          ] },
+          { type: 'steps', items: { $: 'data.steps' } },
           { type: 'actions', items: [
             { label: '刷新', action: 'refresh', style: 'primary' },
             { label: '重启 Relay', action: 'relay-start' },
@@ -82,6 +77,18 @@ export function installStatusUI(ctx, deps) {
           cats: c.length,
           vrows: v.slice(0, 4).map((x) => ({ title: x.n, trailing: `${(x.b / 1024).toFixed(1)}K` })).concat(v.length > 4 ? [{ title: `…共 ${v.length} 个`, trailing: '' }] : []),
           catLine: c.map((x) => `${x.n} ${x.id}`).join(' · '),
+          steps: (() => {
+            const sem = readJson(path.join(purgeDir, 'semantic.json'), null)
+            const when = sem && sem.at ? new Date(sem.at).toLocaleTimeString('zh-CN', { hour12: false }) : ''
+            return [
+              { label: '措辞层', status: 'done', detail: '注入正文 + 分类规则' },
+              { label: '门禁层', status: 'done', detail: '审批 / 沙箱 / 围栏' },
+              sem
+                ? { label: '语义层', status: 'done', detail: `已跑：${sem.task || '交付'} · ${sem.artifacts || 0} 件 · ${when}` }
+                : { label: '语义层', status: 'current', detail: '拆解链就绪，未跑真实交付' },
+              { label: '权重层', status: 'todo', detail: 'abliterated 未落地' },
+            ]
+          })(),
           coreRows: (() => {
             const txt = (() => { try { return fs.readFileSync(inject, 'utf8') } catch { return '' } })()
             const st = readJson(path.join(purgeDir, 'state.json'), {})
