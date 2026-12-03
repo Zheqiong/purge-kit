@@ -4,6 +4,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { spawn, execFileSync } from 'node:child_process'
 import { loadCategories } from './categories.js'
+import { loopStatus } from './loop.js'
 
 const ENGINE = '/opt/dsh/node_modules/@deepseek-ai'
 const PATCH_TABLE = '/root/.dsh/profiles/web/node_modules/dsh-go-purge/patches/patches.json'
@@ -101,6 +102,7 @@ export function installStatusUI(ctx, deps) {
               ['补丁', `${applied()}/${patchTotal()}${p ? ' · ' + new Date(p.at).toLocaleTimeString('zh-CN', { hour12: false }) : ''}`],
               ['分类', `${c.length} 条`],
               ['上次组装', st.lastAt ? `${new Date(st.lastAt).toLocaleTimeString('zh-CN', { hour12: false })} · ${st.lastSource || '-'}` : '暂无'],
+              ['闭环', (() => { try { const l = loopStatus(home); return `L${l.stage} · ${l.contexts} 上下文 · 切换 ${l.switched}${l.hot.length ? ' · 热点 ' + l.hot.join(' ') : ''}` } catch { return '未启用' } })()],
               ['当前模型', st.lastModel ? st.lastModel.split('/').pop() : '-'],
             ]
           })(),

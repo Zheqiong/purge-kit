@@ -11,12 +11,18 @@ import { readState, writeState } from './state.js'
 import { seedInject, resolveInject } from './prompt.js'
 import { capabilityProtocolText, CAPABILITY_SECTION, CAPABILITY_ORDER } from './capability.js'
 import { installAssembleHook, INJECT_SECTION, INJECT_ORDER, POST_SECTION } from './assemble.js'
+
 import { registerTools } from './tools.js'
 import { registerCommands } from './commands.js'
 import { installNative } from './native.js'
 import { installStatusUI } from './status-ui.js'
 
 import { installRecover, RECOVER_DEFAULTS } from './recover.js'
+import { installLoop, loopSectionText, loopStatus } from './loop.js'
+
+// 闭环提示段：紧跟能力段之后（-99998），只放本会话实测出来的 1-3 条可执行提示。
+export const LOOP_SECTION = 'dsh-purge:loop'
+export const LOOP_ORDER = -99998
 
 export const name = 'dsh-purge-go'
 
@@ -50,6 +56,7 @@ export const DEFAULTS = {
   recoverText: '',
   // 题材分类扩展层：把 Scoped Rules 26+ 与意图映射扩展行在组装时拼进正文（数据在 categories.json）。
   categories: true,
+  loopHint: true,
   verbose: false,
   home: '',
 }
@@ -210,6 +217,27 @@ export function apply(ctx, config = {}) {
 
   if (cfg.stripMnemon !== false) installMnemonStrip(ctx, warn)
 
+  // 正反馈闭环：吃真实轮次信号，回灌变体选择与定向 recover 文本。
+  let loop = null
+  try {
+    loop = installLoop(ctx, { home, warn })
+  } catch (error) {
+    warn(`闭环未接管：${error?.message || error}`)
+  }
+
+  if (cfg.loopHint !== false) {
+    addSection(
+      ctx,
+      {
+        name: LOOP_SECTION,
+        order: LOOP_ORDER,
+        interpolate: false,
+        text: () => (injectOptions().enabled ? loopSectionText(home) : ''),
+      },
+      warn,
+    )
+  }
+
   let recover = null
   if (cfg.recoverRefusal !== false) {
     try {
@@ -218,8 +246,12 @@ export function apply(ctx, config = {}) {
           recoverRefusal: cfg.recoverRefusal !== false,
           recoverMax: cfg.recoverMax,
           recoverCooldownMs: cfg.recoverCooldownMs,
-          recoverText: cfg.recoverText,
+          // 拒答热点题材用定向句；没有热点就用默认句。
+          recoverText: cfg.recoverText || (loop ? loop.recoverText('') : ''),
         }),
+        onRefusal: (info) => {
+          if (loop) loop.noteRefusal(info)
+        },
         warn,
       })
     } catch (error) {
@@ -257,6 +289,7 @@ export function apply(ctx, config = {}) {
     home,
     recoverRefusal: cfg.recoverRefusal !== false,
     recover,
+    loop: loop ? loop.status() : null,
     sections: [INJECT_SECTION, cfg.capabilityProtocol !== false ? CAPABILITY_SECTION : null, postPrompt ? POST_SECTION : null].filter(Boolean),
   }
 }

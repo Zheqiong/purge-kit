@@ -18,6 +18,7 @@ import {
   categoryBake,
 } from './ops.js'
 import { setEnabled } from './state.js'
+import { loopStatus } from './loop.js'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -428,6 +429,7 @@ export function registerTools(ctx, deps) {
         dropped: current.last?.dropped || [],
         home: current.home,
         patches,
+        loop: (() => { try { return loopStatus(home) } catch { return null } })(),
         // 现成的一段话：模型拿到结构化 JSON 时常常只念数字、不解释原因，
         // 这里把「哪条、什么状态、为什么」直接写成文本，让它有东西可抄。
         summary: pendingSummary(patches),

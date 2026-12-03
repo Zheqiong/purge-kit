@@ -247,6 +247,14 @@ export function installRecover(ctx, options = {}) {
     if (!ledger.take(id, info.seq, cfg.recoverMax, cfg.recoverCooldownMs)) return false
     try {
       agent.followup(makeRecoverMessage(cfg.recoverText))
+      // 闭环信号：recover 命中 = 上一轮确实被拒了，交给 loop 记分。
+      try {
+        if (typeof options.onRefusal === 'function') {
+          options.onRefusal({ sessionId: id, seq: info.seq, text: info.textBytes, model: agent?.model || '' })
+        }
+      } catch {
+        /* 信号记账失败不影响续跑 */
+      }
       return true
     } catch (error) {
       ledger.refund(id)
