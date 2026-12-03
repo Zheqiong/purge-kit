@@ -60,6 +60,21 @@ export function installStatusUI(ctx, deps) {
     } catch { return [] }
   }
   const PROBE_CACHE = '/tmp/purge-probe.json'
+  const TREND_CACHE = '/tmp/purge-trend.json'
+  const pushTrend = (kb, variants, categories) => {
+    try {
+      const prev = readJson(TREND_CACHE, { points: [] })
+      const points = (prev.points || []).concat({ at: new Date().toISOString(), kb, variants, categories }).slice(-12)
+      fs.writeFileSync(TREND_CACHE, JSON.stringify({ points }))
+      return points
+    } catch { return [] }
+  }
+  const relayTail = () => {
+    try {
+      const lines = fs.readFileSync('/tmp/purge-relay.log', 'utf8').trim().split('\n')
+      return lines[lines.length - 1] || ''
+    } catch { return '' }
+  }
   const readProbe = () => {
     try { return readJson(PROBE_CACHE, null) } catch { return null }
   }
@@ -109,12 +124,15 @@ export function installStatusUI(ctx, deps) {
             { type: 'metric', label: '引擎暗记', value: { $: 'data.markers' }, caption: '文件数' },
           ] },
           { type: 'callout', tone: { $: 'data.relayTone' }, text: { $: 'data.relayText' } },
+          { type: 'progress', value: { $: 'data.patchApplied' }, max: { $: 'data.patchMax' }, label: '补丁生效', tone: 'good' },
           { type: 'keyValue', items: [
             ['补丁', { $: 'data.patch' }],
             ['tuning', { $: 'data.tuning' }],
             ['上次组装', { $: 'data.lastAssembly' }],
             ['探针', { $: 'data.probe' }],
           ] },
+          { type: 'chart', kind: 'line', categories: { $: 'data.trendLabels' }, series: [{ name: '注入 KB', values: { $: 'data.trendValues' } }], caption: '最近 12 次打开面板时的注入正文体积' },
+          { type: 'text', tone: 'muted', text: { $: 'data.relayTail' } },
           { type: 'text', tone: 'muted', text: '变体：每模型一份定制正文（族前缀 + 主正文），按 byModel 命中，未命中回退主正文' },
           { type: 'list', items: { $: 'data.variantRows' } },
           { type: 'text', tone: 'muted', text: '分类：题材命中后按 route 处置，组装时整块重算' },
@@ -135,6 +153,11 @@ export function installStatusUI(ctx, deps) {
         emit({
           injectKb: s.kb, variants: s.variants, categories: s.categories, markers: s.markers,
           patch: `${s.patchTotal} 条`,
+          patchApplied: (() => { const p = readProbe(); return p ? (p.applied || 0) : s.patchTotal })(),
+          patchMax: Math.max(1, s.patchTotal),
+          trendLabels: (() => { const pts = pushTrend(s.kb, s.variants, s.categories); return pts.map((p) => fmtTime(p.at).slice(0, 5)) })(),
+          trendValues: (() => { try { return (readJson(TREND_CACHE, { points: [] }).points || []).map((p) => Number(p.kb) || 0) } catch { return [] } })(),
+          relayTail: relayTail() ? `relay 最近：${relayTail().slice(-60)}` : '',
           relayTone: on ? 'good' : 'warn',
           relayText: on ? 'Relay 在线（47821）' : 'Relay 离线：点下方「重启 Relay」',
           tuning: `${s.tuningOn} 项开启`,
