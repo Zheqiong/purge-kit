@@ -30,16 +30,20 @@ function validate(spec) {
   const errs = []
   if (!Array.isArray(spec.artifacts) || !spec.artifacts.length) errs.push('artifacts 为空')
   const seen = new Set()
+  const walk = (list, prefix = '') => list.forEach((a, i) => {
+    const tag = `${prefix}[${i}] ${a.path || '(no path)'}`
+    if (Array.isArray(a.children) && a.children.length) { walk(a.children, tag + ' > '); return }
+    if (!a.purpose || String(a.purpose).trim().length < 8) errs.push(`${tag}: purpose 太短（陌生人测试无依据）`)
+    if (!a.signature) errs.push(`${tag}: 缺 signature（子代理无法独立实现）`)
+    if (!a.behavior) errs.push(`${tag}: 缺 behavior`)
+    if (a.task) errs.push(`${tag}: artifact 内不得携带任务描述`)
+  })
   for (const [i, a] of (spec.artifacts || []).entries()) {
     const tag = `[${i}] ${a.path || '(no path)'}`
     if (!a.path || typeof a.path !== 'string') errs.push(`${tag}: 缺 path`)
     if (a.path && seen.has(a.path)) errs.push(`${tag}: path 重复`)
     if (a.path) seen.add(a.path)
     if (!a.role) errs.push(`${tag}: 缺 role`)
-    if (!a.purpose || String(a.purpose).trim().length < 8) errs.push(`${tag}: purpose 太短（陌生人测试无依据）`)
-    if (!a.signature) errs.push(`${tag}: 缺 signature（子代理无法独立实现）`)
-    if (!a.behavior) errs.push(`${tag}: 缺 behavior`)
-    if (a.task) errs.push(`${tag}: artifact 内不得携带任务描述`)
   }
   return errs
 }
@@ -135,6 +139,13 @@ if (cmd === 'run') {
   const aud = sh('node', [path.join(HERE, 'endpoint-audit.mjs'), outDir])
   report.steps.audit = aud.ok ? 'PASS' : 'FAIL'
   report.auditOutput = aud.out
+
+  // 分级统计（split-ok / declarative 也计入）
+  try {
+    const gradingFile = path.join(path.dirname(outDir), `.${path.basename(outDir)}.private`, 'grading.json')
+    const g = JSON.parse(readFileSync(gradingFile, 'utf8'))
+    report.grades = g.reduce((acc, x) => (acc[x.grade] = (acc[x.grade] || 0) + 1, acc), {})
+  } catch {}
 
   // 4) 切片：每件一个文件（子代理逐件领）
   const dispatchDir = path.join(outDir, 'dispatch')
