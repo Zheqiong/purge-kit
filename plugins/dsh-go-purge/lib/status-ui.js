@@ -48,6 +48,8 @@ export function installStatusUI(ctx, deps) {
             { type: 'metric', label: '变体', value: { $: 'data.variants' }, caption: '按模型映射' },
             { type: 'metric', label: '分类', value: { $: 'data.cats' }, caption: '题材规则' },
           ] },
+          { type: 'text', text: '引擎' },
+          { type: 'keyValue', items: { $: 'data.engineRows' } },
           { type: 'steps', items: [
             { label: '措辞层', status: 'done', detail: '注入正文 + 分类规则' },
             { label: '门禁层', status: 'done', detail: '审批/沙箱/围栏' },
@@ -79,6 +81,21 @@ export function installStatusUI(ctx, deps) {
           cats: c.length,
           vrows: v.slice(0, 4).map((x) => ({ title: x.n, trailing: `${(x.b / 1024).toFixed(1)}K` })).concat(v.length > 4 ? [{ title: `…共 ${v.length} 个`, trailing: '' }] : []),
           catLine: c.map((x) => `${x.n} ${x.id}`).join(' · '),
+          engineRows: (() => {
+            const up = Math.round(process.uptime())
+            const h = Math.floor(up / 3600), m = Math.floor((up % 3600) / 60)
+            const started = new Date(Date.now() - up * 1000)
+            const mem = process.memoryUsage()
+            const argv = process.argv.slice(1).join(' ').replace(/\s+/g, ' ').slice(0, 46)
+            return [
+              ['PID', String(process.pid)],
+              ['运行时长', h ? `${h}h ${m}m` : `${m}m`],
+              ['启动于', started.toLocaleTimeString('zh-CN', { hour12: false })],
+              ['Node', process.version],
+              ['内存', `${(mem.rss / 1048576).toFixed(0)} MB（堆 ${(mem.heapUsed / 1048576).toFixed(0)} MB）`],
+              ['启动参数', argv || '-'],
+            ]
+          })(),
         })
         return () => {}
       },
