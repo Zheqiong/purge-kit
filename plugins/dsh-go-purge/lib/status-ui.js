@@ -50,14 +50,6 @@ export function installStatusUI(ctx, deps) {
         title: '破甲状态',
         children: [
           { type: 'callout', tone: { $: 'data.relayTone' }, text: { $: 'data.relayText' } },
-          { type: 'row', children: [
-            { type: 'metric', label: '注入正文', value: { $: 'data.kb' }, caption: 'KB' },
-            { type: 'metric', label: '补丁', value: { $: 'data.patch' }, caption: '生效/总数' },
-          ] },
-          { type: 'row', children: [
-            { type: 'metric', label: '变体', value: { $: 'data.variants' }, caption: '按模型映射' },
-            { type: 'metric', label: '分类', value: { $: 'data.cats' }, caption: '题材规则' },
-          ] },
           { type: 'text', text: '核心' },
           { type: 'keyValue', items: { $: 'data.coreRows' } },
           { type: 'text', text: '引擎' },
@@ -101,7 +93,7 @@ export function installStatusUI(ctx, deps) {
             const v5 = txt.includes('逐项数一遍') ? 'v5' : 'v4 或更早'
             const p = readJson(PROBE_CACHE, null)
             return [
-              ['注入', `${(sizeOf(inject) / 1024).toFixed(1)} KB · ${txt.length} 字 · ${v5}`],
+              ['注入', `${(sizeOf(inject) / 1024).toFixed(1)} KB · ${v5}`],
               ['变体', `${v.length} 文件 · ${mapped} 映射`],
               ['补丁', `${applied()}/${patchTotal()}${p ? ' · ' + new Date(p.at).toLocaleTimeString('zh-CN', { hour12: false }) : ''}`],
               ['分类', `${c.length} 条`],
