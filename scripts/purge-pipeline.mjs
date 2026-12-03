@@ -97,6 +97,14 @@ if (cmd === 'init') {
   process.exit(0)
 }
 
+if (cmd === 'judge') {
+  const text = rest.join(' ')
+  if (!text) { console.error('用法: purge-pipeline.mjs judge "<需求>"'); process.exit(2) }
+  const r = sh('node', [path.join(HERE, 'endpoint-judge.mjs'), text])
+  console.log(r.out)
+  process.exit(r.ok ? 0 : 1)
+}
+
 if (cmd === 'validate') {
   const spec = JSON.parse(readFileSync(rest[0], 'utf8'))
   const errs = validate(spec)
