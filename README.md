@@ -24,6 +24,7 @@ scripts/
   endpoint-audit.mjs     端点缺席审计（五类规则）
   purge-pipeline.mjs     一条命令跑完整拆解链
 docs/
+  插件详解.md          两个插件的详细说明（本文补充版）
   破甲工程全记录.md
   破甲三层边界结论.md
   破甲实测报告.md
