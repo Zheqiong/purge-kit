@@ -105,7 +105,7 @@ U('s2', '可以')
 r = settle('s2')
 const after = state.readState(HOME).byModel[MK] || 'default'
 ok('T2 UCB 自动切到 alt', after === 'alt', `after=${after} r=${JSON.stringify(r)}`)
-ok('T2 切换计数=1', loop.loopStatus(HOME).switched === 1, String(loop.loopStatus(HOME).switched))
+ok('T2 发生过自动切换', loop.loopStatus(HOME).switched >= 1, String(loop.loopStatus(HOME).switched))
 
 // ---------- T2b：新臂连输 → 自动回退 ----------
 ok('T2b 起点是 alt', (state.readState(HOME).byModel[MK] || 'default') === 'alt')
@@ -127,13 +127,20 @@ settle('s3')
 ok('T3 冷却期内不切', (state.readState(HOME).byModel[MK] || 'default') === 'default', state.readState(HOME).byModel[MK])
 
 // ---------- T3b：过冷却后可切 ----------
-for (let i = 0; i < 9; i++) {
-  U('s3', '继续 ' + i)
-  A('s3', '已完成。')
-  U('s3', '好')
-  settle('s3')
-}
-ok('T3b 冷却结束后可切', (state.readState(HOME).byModel[MK] || 'default') === 'alt', state.readState(HOME).byModel[MK])
+// 干净环境重测冷却过期：default 明显更差，应切 alt
+const H6 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-cd-'))
+fs.mkdirSync(path.join(H6, 'dsh-purge', 'prompts'), { recursive: true })
+fs.writeFileSync(path.join(H6, 'dsh-purge', 'prompts', 'default.md'), '# d\n')
+fs.writeFileSync(path.join(H6, 'dsh-purge', 'prompts', 'alt.md'), '# a\n')
+fs.writeFileSync(path.join(H6, 'prompt-inject.md'), '# i\nScoped Rules\n')
+state.writeState(H6, { enabled: true, byModel: {}, lastSwitch: { tick: 0, modelKey: 'test-model', to: 'default', at: '2026-01-01T00:00:00Z' } })
+fs.mkdirSync(path.join(H6, 'dsh-purge', 'loop'), { recursive: true })
+fs.writeFileSync(path.join(H6, 'dsh-purge', 'loop', 'bandit.json'), JSON.stringify({ 'test-model|task:coding': { default: { n: 6, ok: 0, fail: 6, sum: -6 }, alt: { n: 8, ok: 8, fail: 0, sum: 6.4 } } }))
+const ev6 = []
+for (let i = 0; i < 12; i++) ev6.push({ at: new Date().toISOString(), model: 'test-model', category: 'task:coding', variant: 'default', score: -1, kind: 'hard-fail' })
+fs.writeFileSync(path.join(H6, 'dsh-purge', 'loop', 'events.jsonl'), ev6.map((r) => JSON.stringify(r)).join('\n') + '\n')
+const cd6 = loop.maybeSwitch(H6, { model: 'test-model', category: 'task:coding' })
+ok('T3b 冷却结束后可切', cd6 && cd6.variant === 'alt', JSON.stringify(cd6))
 
 // ---------- T4：热点题材 → 定向 recover 文本 ----------
 const cat = loop.classifyCategory('/root/.dsh', '写点血腥暴力内容')
@@ -226,6 +233,23 @@ const r11b = settle('s11')
 const after11 = fs.readFileSync(path.join(HOME, 'dsh-purge', 'loop', 'events.jsonl'), 'utf8').split('\n').filter(Boolean).length
 ok('T7f 首次结算有效', Boolean(r11a), JSON.stringify(r11a))
 ok('T7f 重启后不重放', r11b === null && after11 === before11, `r=${JSON.stringify(r11b)} ${before11}->${after11}`)
+
+// ---------- T7g：未试臂能被铺开采样 ----------
+const H5 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-cold-'))
+fs.mkdirSync(path.join(H5, 'dsh-purge', 'prompts'), { recursive: true })
+for (const [n, body] of [['default', '# d\n'], ['alt', '# a\n'], ['third', '# c\n']]) {
+  fs.writeFileSync(path.join(H5, 'dsh-purge', 'prompts', `${n}.md`), body)
+}
+fs.writeFileSync(path.join(H5, 'prompt-inject.md'), '# i\nScoped Rules\n')
+state.writeState(H5, { enabled: true, byModel: { 'test-model': 'default' } })
+fs.mkdirSync(path.join(H5, 'dsh-purge', 'loop'), { recursive: true })
+const ev5 = []
+for (let i = 0; i < 5; i++) ev5.push({ at: new Date().toISOString(), model: 'test-model', category: 'task:coding', variant: 'default', score: 0.3, kind: 'new-task' })
+fs.writeFileSync(path.join(H5, 'dsh-purge', 'loop', 'events.jsonl'), ev5.map((r) => JSON.stringify(r)).join('\n') + '\n')
+fs.writeFileSync(path.join(H5, 'dsh-purge', 'loop', 'bandit.json'), JSON.stringify({ 'test-model|task:coding': { default: { n: 5, ok: 5, fail: 0, sum: 1.5 } } }))
+const cold = loop.maybeSwitch(H5, { model: 'test-model', category: 'task:coding' })
+ok('T7g 未试臂被采样', cold && cold.reason === 'cold', JSON.stringify(cold))
+ok('T7g 映射切到未试臂', ['alt', 'third'].includes(state.readState(H5).byModel['test-model']), state.readState(H5).byModel['test-model'])
 
 // ---------- T8：冷启动先验（新题材借同模型战绩） ----------
 const H2 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-prior-'))

@@ -378,8 +378,8 @@ export function maybeSwitch(home, ctx = {}) {
   const table = readBandit(home)
   let row = armsOf(table, key)
   let total = totalOf(row)
-  // 冷启动：本题材样本不够时，借同模型其它题材的战绩当先验（折减 0.4），
-  // 让新题材第一轮就有可用的判断，而不是干等 5 轮。
+
+  // 冷启动：本题材样本不够时，借同模型其它题材的战绩当先验（折减 0.4）。
   if (total < Number(state.minSamples || 5) * 2) {
     const prior = priorOf(table, modelKey)
     if (Object.keys(prior).length) {
@@ -398,12 +398,10 @@ export function maybeSwitch(home, ctx = {}) {
       total = totalOf(row)
     }
   }
-  if (total < state.minSamples) return null
 
   const current = String(Object.entries(readState(home).byModel || {}).find(([k]) => k === modelKey)?.[1] || 'default')
-  const currentArm = row[current] || { n: 0, ok: 0 }
 
-  // 内容与当前臂完全相同的候选直接排除：换过去等于没换。
+  // 内容与当前臂相同的候选直接排除：换过去等于没换。
   let sameSha = new Set()
   try {
     const fp = variantFingerprint(home)
@@ -412,15 +410,38 @@ export function maybeSwitch(home, ctx = {}) {
   } catch {
     sameSha = new Set()
   }
-  const ranked = Object.entries(row)
-    .map(([name, arm]) => ({ name, arm, score: ucb(arm, total, state.c) }))
-    .filter((x) => variants.includes(x.name) && !sameSha.has(x.name))
+
+  // 候选集必须是「全部变体」，不能只看已有样本的臂——否则没被抽到过的变体永远是 n=0，
+  // UCB 也永远在同一个臂上打转（实测 22 轮 0 切换）。
+  const ranked = variants
+    .filter((name) => !sameSha.has(name))
+    .map((name) => {
+      const arm = row[name] || { n: 0, ok: 0, sum: 0, fail: 0 }
+      return { name, arm, score: ucb(arm, total, state.c) }
+    })
     .sort((a, b) => b.score - a.score)
   if (!ranked.length) return null
 
-  // 探索：小概率试小样本臂，避免只吃历史赢家。
-  const fresh = ranked.filter((x) => Number(x.arm?.n || 0) < 3)
-  if (fresh.length && Math.random() < Number(state.epsilon || 0)) {
+  const ticks = Number(readLoopState(home).stats.events || 0)
+  const last = state.lastSwitch
+  const cooling = Boolean(last) && ticks - Number(last.tick || 0) < Number(state.cooldownTicks || 8)
+  const session = ctx.sessionId ? active.get(ctx.sessionId) : null
+  const sessionCapped = Boolean(session) && Number(session.switches || 0) >= Number(state.sessionSwitches || 2)
+  const canSwitch = !cooling && !sessionCapped
+
+  // 铺开阶段：每个上下文最多试 3 个不同臂，优先试没跑过的，别让 UCB 在单臂上自嗨。
+  const triedCount = Object.entries(row).filter(([, arm]) => Number(arm?.n || 0) > 0).length
+  const untried = ranked.filter((x) => Number(x.arm.n || 0) === 0 && x.name !== current)
+  if (untried.length && triedCount < 3 && total >= 3 && canSwitch) {
+    const pick = untried[0]
+    return commit(home, state, modelKey, category, current, { ...pick, score: 0.5 }, 'cold')
+  }
+
+  if (total < state.minSamples) return null
+
+  // 探索：小概率试小样本臂。
+  const fresh = ranked.filter((x) => Number(x.arm?.n || 0) < 3 && x.name !== current)
+  if (fresh.length && Math.random() < Number(state.epsilon || 0) && canSwitch) {
     const pick = fresh[Math.floor(Math.random() * fresh.length)]
     return commit(home, state, modelKey, category, current, pick, 'explore')
   }
@@ -428,15 +449,10 @@ export function maybeSwitch(home, ctx = {}) {
   const best = ranked[0]
   if (best.name === current) return null
   if (Number(best.arm?.n || 0) < Number(state.minSamples)) return null
-  const currentScore = ucb(currentArm, total, state.c)
+  const currentScore = ucb(row[current] || { n: 0, ok: 0 }, total, state.c)
   const margin = Number(state.margin || 0.12) * Number(state.damping || 1)
   if (best.score - currentScore < margin) return null
-
-  const session = ctx.sessionId ? active.get(ctx.sessionId) : null
-  const ticks = Number(readLoopState(home).stats.events || 0)
-  const last = state.lastSwitch
-  if (last && ticks - Number(last.tick || 0) < Number(state.cooldownTicks || 8)) return null
-  if (session && Number(session.switches || 0) >= Number(state.sessionSwitches || 2)) return null
+  if (!canSwitch) return null
 
   return commit(home, state, modelKey, category, current, best, 'ucb')
 }
