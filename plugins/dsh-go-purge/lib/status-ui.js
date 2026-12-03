@@ -70,7 +70,7 @@ export function installStatusUI(ctx, deps) {
           ] },
           { type: 'text', text: '变体（每模型一份）' },
           { type: 'list', items: { $: 'data.vrows' } },
-          { type: 'text', text: '分类（编号 · 标签）' },
+          { type: 'text', text: '分类（编号 · id）' },
           { type: 'text', tone: 'muted', text: { $: 'data.catLine' } },
           { type: 'actions', items: [
             { label: '刷新', action: 'refresh', style: 'primary' },
