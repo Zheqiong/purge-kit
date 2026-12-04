@@ -59,26 +59,46 @@ export function installStatusUI(ctx, deps) {
   }
   const relay = () => new Promise((res) => { const s = net.connect(47821, '127.0.0.1'); const done = (v) => { try { s.destroy() } catch {}; res(v) }; s.setTimeout(300); s.once('connect', () => done(true)); s.once('timeout', () => done(false)); s.once('error', () => done(false)) })
 
-  try {
-    ctx.dshGo.on('purge-relay-restart', async () => {
-      // 真重启：旧进程在跑着也要先杀掉，否则加载的还是旧代码
-      const pidOf = () => {
-        try {
-          for (const d of fs.readdirSync('/proc')) {
-            if (!/^\d+$/.test(d)) continue
-            try { if (fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').includes('purge-relay.mjs')) return Number(d) } catch {}
-          }
-        } catch {}
-        return 0
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const pidOfRelay = () => {
+    const pids = []
+    try {
+      for (const d of fs.readdirSync('/proc')) {
+        if (!/^\d+$/.test(d)) continue
+        try { if (fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').includes('purge-relay.mjs')) pids.push(Number(d)) } catch {}
       }
-      const wasUp = await relay()
-      const pid = pidOf()
-      if (pid) { try { process.kill(pid, 'SIGTERM') } catch {} ; await new Promise((r) => setTimeout(r, 500)) }
-      try { const child = spawn('node', [RELAY_SCRIPT], { detached: true, stdio: 'ignore', cwd: path.dirname(RELAY_SCRIPT), env: process.env }); child.unref() } catch { return { toast: '启动失败' } }
-      await new Promise((r) => setTimeout(r, 1200))
-      if (await relay()) return { toast: pid ? `Relay 已重启（旧 PID ${pid}）` : (wasUp ? 'Relay 已重启' : 'Relay 已启动') }
-      return { toast: '未起来，看 /tmp/relay-live.log' }
-    })
+    } catch {}
+    return pids
+  }
+
+  /**
+   * 重启 relay：先杀掉所有在跑的实例（只杀一个会留下抢不到端口的僵尸），再拉起一份新的。
+   * 没有热重载，所以改 purge-relay.mjs / config 之后只能走这条路，否则加载的还是旧代码。
+   */
+  const restartRelay = async () => {
+    const wasUp = await relay()
+    const pids = pidOfRelay()
+    for (const pid of pids) { try { process.kill(pid, 'SIGTERM') } catch { /* 已经没了 */ } }
+    if (pids.length) await sleep(500)
+    for (const pid of pids) { try { process.kill(pid, 0); process.kill(pid, 'SIGKILL') } catch { /* 已退出 */ } }
+    try {
+      const child = spawn('node', [RELAY_SCRIPT], { detached: true, stdio: 'ignore', cwd: path.dirname(RELAY_SCRIPT), env: process.env })
+      child.unref()
+    } catch {
+      return { ok: false, pid: 0, wasUp, toast: '启动失败' }
+    }
+    await sleep(1200)
+    const up = await relay()
+    return {
+      ok: up,
+      pid: pids[0] || 0,
+      wasUp,
+      toast: up ? (pids.length ? `Relay 已重启（旧 PID ${pids.join(',')}）` : wasUp ? 'Relay 已重启' : 'Relay 已启动') : '未起来，看 /tmp/relay-live.log',
+    }
+  }
+
+  try {
+    ctx.dshGo.on('purge-relay-restart', async () => ({ toast: (await restartRelay()).toast }))
   } catch (e) { deps.warn && deps.warn('action: ' + e.message) }
 
   try {
@@ -186,10 +206,9 @@ export function installStatusUI(ctx, deps) {
       actions: {
         refresh: () => ({ refresh: true, toast: '已刷新' }),
         'relay-start': async () => {
-          if (await relay()) return { refresh: true, toast: 'Relay 已在线' }
-          try { const child = spawn('node', [RELAY_SCRIPT], { detached: true, stdio: 'ignore', cwd: path.dirname(RELAY_SCRIPT), env: process.env }); child.unref() } catch { return { toast: '启动失败' } }
-          await new Promise((r) => setTimeout(r, 900))
-          return (await relay()) ? { refresh: true, toast: 'Relay 已启动' } : { toast: '未起来，看 /tmp/relay-live.log' }
+          // 以前这里「已在线就直接返回」，按钮叫重启却什么都不做；现在与胶囊走同一条真重启
+          const r = await restartRelay()
+          return r.ok ? { refresh: true, toast: r.toast } : { toast: r.toast }
         },
         probe: () => {
           try {
