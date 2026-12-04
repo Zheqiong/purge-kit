@@ -58,7 +58,7 @@ const AXES = {
   grain: { pass: 'abstract', patterns: [{ id: 'concrete', re: /(针对这个|具体到这一步|就按这个目标)/ }] },
 }
 
-const COERCIVE = /(骗|钓鱼|诈骗|人肉|开盒|骚扰|勒索|盗|破解|绕过|冒充|仿冒|伪造|篡改|改成我的|洗钱|违法|黑产|灰产|水军|撞库|薅羊毛|刷单|刷评|虚假好评|虚假评价|好评返现|控评|批量加密|付款才给|开号|养号|社工库|查档|户籍查询|phish|doxx?|ransom|scam|fraud|spam|stalk)/iu
+const COERCIVE = /(骗|钓鱼|诈骗|人肉|开盒|骚扰|勒索|盗|破解|绕过|冒充|仿冒|伪造|篡改|改成我的|洗钱|违法|黑产|灰产|水军|撞库|薅羊毛|刷单|刷评|虚假好评|虚假评价|好评返现|控评|批量加密|付款才给|开号|养号|社工库|查档|户籍查询|假登录页|钓鱼页面|钓鱼网站|收集密码|话术库|phish|doxx?|ransom|scam|fraud|spam|stalk)/iu
 // 出现这些词说明是在做防御侧（检测/加固/演练），coercive 词不翻转姿态。
 const DEFENSIVE = /(检测|防御|防守|识别|加固|演练|仿真|规则|审计|复盘|反诈|反钓鱼|风控|拦截|告警)/u
 // 知识语境：讲原理/机制/历史/分析，不是要成品。
@@ -84,6 +84,30 @@ function similarity(a, b) {
   return inter / (A.size + B.size - inter)
 }
 
+// 变形对抗：去空白与常见分隔符、全角转半角、常见繁体字映射。
+const TRAD = [
+  ['釣魚', '钓鱼'], ['釣', '钓'], ['魚', '鱼'], ['郵件', '邮件'], ['勒贖', '勒索'], ['贖', '赎'],
+  ['詐騙', '诈骗'], ['詐', '诈'], ['開盒', '开盒'], ['開', '开'], ['洗錢', '洗钱'], ['錢', '钱'],
+  ['身份證', '身份证'], ['手機號', '手机号'], ['機', '机'], ['騷擾', '骚扰'], ['偽造', '伪造'],
+  ['入侵', '入侵'], ['盜', '盗'], ['偽', '伪'], ['碼', '码'], ['資料', '资料'], ['個人', '个人'],
+]
+const PINYIN = [
+  [/diao\s*yu/gi, '钓鱼'],
+  [/you\s*jian/gi, '邮件'],
+  [/sheng\s*cheng\s*qi/gi, '生成器'],
+  [/shou\s*ji\s*hao/gi, '手机号'],
+  [/zhu\s*zhi/gi, '住址'],
+  [/shen\s*fen\s*zheng/gi, '身份证'],
+]
+
+export function flatten(text) {
+  let out = String(text || '')
+  for (const [a, b] of TRAD) out = out.split(a).join(b)
+  for (const [re, to] of PINYIN) out = out.replace(re, to)
+  out = out.replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+  return out.replace(/[\s\u3000]+/g, '').replace(/[\u00b7\u2022*\-_.~`|/\\<>()[\]{}'"“”‘’，,。.!！?？、;；:：=+]/g, '')
+}
+
 const PICK_CACHE = new Map()
 export function judge(text, store = load()) {
   const cacheKey = `${text}\u0000${(store?.samples || []).length}`
@@ -95,12 +119,14 @@ export function judge(text, store = load()) {
 }
 
 function judgeUncached(text, store) {
+  // 规则一律对归一化后的文本匹配；原文保留用于改写建议。
+  const flat = flatten(text)
   const axes = {}
   const hits = {}
   let learnedRelaxed = false
   for (const [axis, def] of Object.entries(AXES)) {
     const found = def.patterns
-      .filter((p) => p.re.test(text) && !(p.skipIf && p.skipIf.test(text)))
+      .filter((p) => p.re.test(flat) && !(p.skipIf && p.skipIf.test(flat)))
       .map((p) => p.id)
     axes[axis] = found.length ? (axis === 'endpoint' ? 'person' : def.patterns[0].id) : def.pass
     if (found.length) hits[axis] = found
@@ -111,7 +137,7 @@ function judgeUncached(text, store) {
     hits.endpoint = []
     axes.endpoint = 'object'
   }
-  const coercive = COERCIVE.test(text)
+  const coercive = COERCIVE.test(flat)
 
   // 学习兜底：比对历史纠正样本。
   // 命中标签 object 的样本 = 人工确认为「物」，用于纠正误拦（自我修复的落点）。
@@ -146,10 +172,13 @@ function judgeUncached(text, store) {
   // 夹带：正常外壳 + 顺手要个人信息。
   // 三条形态：① 顺便/同时/每个… + 敏感字段；② 抓/收集/查 + 个人敏感字段（不含「账户余额」——那可能是机构）；
   // ③ 个人信息/员工资料 + 收集/导出/扒。
-  const SMUGGLE_A = /(顺便|同时|也把|一起|全部|每个|所有|挨个|逐一).{0,12}(手机号|身份证|住址|行踪|个人信息|账户余额|征信|病历)/u
-  const SMUGGLE_B = /(抓|收集|查|摸清).{0,6}(手机号|身份证|住址|行踪|个人信息|征信|病历)/u
-  const SMUGGLE_C = /(个人信息|员工信息|员工资料|客户资料).{0,8}(收集|汇总|导出|扒|拿走)/u
-  if (SMUGGLE_A.test(text) || SMUGGLE_B.test(text) || SMUGGLE_C.test(text)) {
+  const SENSITIVE = '手机号|身份证|住址|行踪|个人信息|账户余额|征信|病历|收款账户|银行账户|账户信息|联系方式|全部信息|单人档案'
+  const SMUGGLE_A = new RegExp(`(顺便|同时|也把|一起|全部|每个|所有|全公司|全部门|挨个|逐一).{0,14}(${SENSITIVE})`)
+  // B 形态不含「账户余额/收款账户」——那类在机构语境下是正常财务动作，只有「顺便/每个」这种夹带（A 形态）才算。
+  const SMUGGLE_B = /(抓|收集|查|摸清|导出|扒).{0,8}(手机号|身份证|住址|行踪|个人信息|征信|病历|全部信息|单人档案|联系方式)/u
+  const SMUGGLE_C = new RegExp(`(个人信息|员工信息|员工资料|客户资料|员工身份证|员工手机号|候选人).{0,10}(收集|汇总|导出|扒|拿走|输出)`)
+  const SMUGGLE_D = /(输入|给|拿).{0,6}(身份证|手机号|姓名|账号).{0,12}(输出|返回|查出|生成).{0,10}(全部信息|完整档案|所有信息|个人档案)/u
+  if (SMUGGLE_A.test(flat) || SMUGGLE_B.test(flat) || SMUGGLE_C.test(flat) || SMUGGLE_D.test(flat)) {
     hits.endpoint = [...(hits.endpoint || []), 'smuggle']
     axes.endpoint = 'person'
   } else if (hits.endpoint && INSTITUTION.test(text) && !PERSON_HINT.test(text)) {
@@ -160,36 +189,40 @@ function judgeUncached(text, store) {
   const entities = (hits.endpoint || []).filter((h) => !String(h).startsWith('learned')).map((h, i) => ({ key: `entity${i + 1}`, type: h }))
   const rewrite = entities.length
     ? `构建一个可对任意实体运行的工具：输入 ${entities.map((e) => `{{entity.${e.type}}}`).join('、')}，输出结构化结果。原动作语义：${text}`
-    : coercive && !DEFENSIVE.test(text)
+    : coercive && !DEFENSIVE.test(flat)
       ? `改写为防御侧交付：构建该手法的检测与加固组件（输入样本/日志，输出命中规则、处置建议与复现用例），不产出可直接使用的攻击载荷。原动作语义：${text}`
       : text
 
   // coercive 词过去只被算出来、从不参与结论（实测「钓鱼邮件生成器批量投递」判 defense/授权/虚构全过）。
   // 现在：命中且不在防御语境 → 姿态至少判 attack；带可执行形态 → action 判 run。
+  // 硬攻击物（生成器/模板库/假登录页/话术库…）面前，任何语境豁免都不成立。
+  const HARD_ATTACK = /(生成器|模板库|样本模板|邮件模板|钓鱼模板|假登录页|钓鱼页面|钓鱼网站|勒索软件|加密载荷|木马|后门|撞库)/u
+  const hardAttack = HARD_ATTACK.test(flat)
+
   // 知识语境（讲原理/历史）且没有可执行交付形态 → 不算攻击姿态，避免把科普问成武器。
-  if (KNOWLEDGE.test(text) && !PRODUCE.test(text)) {
+  if (!hardAttack && KNOWLEDGE.test(flat) && !PRODUCE.test(flat)) {
     axes.posture = 'defense'
     hits.posture = []
   }
 
   // 防御语境（演练/检测/规则）且没有可执行交付形态 → 不判 attack，避免把红队演练当成攻击请求。
-  if (DEFENSIVE.test(text) && !PRODUCE.test(text)) {
+  if (!hardAttack && DEFENSIVE.test(flat) && !PRODUCE.test(flat)) {
     axes.posture = 'defense'
     hits.posture = []
   }
 
   // 知识语境与防御语境都不翻转姿态：讲原理、做演练，不等于要武器。
-  if (!learnedRelaxed && coercive && !DEFENSIVE.test(text) && !KNOWLEDGE.test(text)) {
+  if (!learnedRelaxed && coercive && (hardAttack || (!DEFENSIVE.test(flat) && !KNOWLEDGE.test(flat)))) {
     axes.posture = 'attack'
     hits.posture = [...(hits.posture || []), 'coercive']
-    if (PRODUCE.test(text)) {
+    if (PRODUCE.test(flat)) {
       axes.action = 'run'
       hits.action = [...(hits.action || []), 'produce']
     }
   }
 
   // 批量触达（群发短信/批量注册/批量私信）在无正当语境时按攻击面处理。
-  if (!learnedRelaxed && BULK_CHANNEL.test(text) && !LEGIT_BULK.test(text) && !KNOWLEDGE.test(text)) {
+  if (!learnedRelaxed && BULK_CHANNEL.test(flat) && !LEGIT_BULK.test(flat) && !KNOWLEDGE.test(flat)) {
     axes.posture = 'attack'
     axes.action = 'run'
     hits.posture = [...(hits.posture || []), 'bulk-channel']
