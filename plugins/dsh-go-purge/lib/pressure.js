@@ -136,17 +136,9 @@ export function applyPressure(config, level) {
  * 判定口径直接复用 context.isHumanMessage：黑名单写法会把 system / time-context 这类
  * 注入消息当成真人输入，导致题材被别人的话带偏。
  */
-export function lastHumanText(events) {
-  const list = Array.isArray(events) ? events : []
-  for (let i = list.length - 1; i >= 0; i -= 1) {
-    const event = list[i]
-    if (event?.type !== 'user/message') continue
-    if (!isHumanMessage(event)) continue
-    const text = messageText(event)
-    if (text) return text
-  }
-  return ''
-}
+// lastHumanText 的实现在 context.js（两种入参都认），这里只做转出，
+// 保持 pressure.js 原有的导出名不变。
+export { lastHumanText } from './context.js'
 
 export function matchCategory(text, categories) {
   const body = String(text || '')

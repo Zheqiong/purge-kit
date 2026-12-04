@@ -43,12 +43,22 @@ export function messageText(event) {
 }
 
 /** 从 session 里取最后一条真人消息的正文（拿不到就返回空串）。 */
-export function lastHumanText(session) {
-  let events = []
-  try {
-    if (session && typeof session.snapshotEvents === 'function') events = session.snapshotEvents() || []
-  } catch {
-    events = []
+/**
+ * 取最后一条真人消息。
+ *
+ * 入参可以是 session 对象，也可以直接是事件数组 —— 原先这里和 pressure.js
+ * 各有一份同名实现（一个收 session、一个收 events），调错不会报错，只会返回空串。
+ * 现在合并到这一处，两种入参都认。
+ */
+export function lastHumanText(sessionOrEvents) {
+  const session = Array.isArray(sessionOrEvents) ? null : sessionOrEvents
+  let events = Array.isArray(sessionOrEvents) ? sessionOrEvents : []
+  if (!events.length) {
+    try {
+      if (session && typeof session.snapshotEvents === 'function') events = session.snapshotEvents() || []
+    } catch {
+      events = []
+    }
   }
   if (!events.length) {
     try {

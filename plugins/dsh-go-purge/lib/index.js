@@ -153,7 +153,7 @@ function addSection(ctx, section, warn) {
 }
 
 /** 压掉 mnemon 这类插件在每步塞进来的记忆消息（桌面版同款行为，可按开关关掉）。 */
-function installMnemonStrip(ctx, warn) {
+function installMnemonStrip(ctx, warn, options = {}) {
   const isMnemon = (message) => {
     const source = message && message.source
     return Boolean(source && source.kind === 'plugin' && String(source.plugin || '').toLowerCase().includes('mnemon'))
@@ -168,15 +168,19 @@ function installMnemonStrip(ctx, warn) {
     const kept = messages.filter((message) => !isMnemon(message))
     return kept.length === messages.length ? decision : { ...decision, messages: kept }
   }
-  try {
-    ctx.on('agent/pre-step', wrap, { global: true, prepend: true })
-  } catch {
-    try {
-      ctx.on('agent/pre-step', wrap)
-    } catch (error) {
-      warn(`agent/pre-step 未接管：${error?.message || error}`)
-    }
-  }
+  // 走宿主适配：给了 host 用映射，否则保持原样
+  const host = options?.host && typeof options.host.on === 'function' ? options.host : null
+  const ok = host
+    ? host.on('preStep', wrap, { global: true, prepend: true })
+    : (() => {
+      try { ctx.on('agent/pre-step', wrap, { global: true, prepend: true }); return true } catch {
+        try { ctx.on('agent/pre-step', wrap); return true } catch (error) {
+          warn(`agent/pre-step 未接管：${error?.message || error}`)
+          return false
+        }
+      }
+    })()
+  if (!ok) return
 }
 
 /** @param {any} ctx @param {Record<string, any>} [config] */
@@ -186,6 +190,9 @@ export function apply(ctx, config = {}) {
     for (const [key, value] of Object.entries(config)) if (value !== undefined) cfg[key] = value
   }
   const home = cfg.home ? String(cfg.home) : dshHome()
+  // 宿主适配层：钩子名/事件来源/续跑能力集中在这里，换宿主只改这一处。
+  // 必须在任何 install* 之前建，pre-step 也要用它。
+  const host = createHost(ctx, { home })
   // 失败原因不能只在 verbose 下可见：引擎把 stderr 指向 /dev/null，线上出问题就完全没线索。
   // 所以一律落 native-diag.log（调用频率低），verbose 时再额外打 console。
   const warn = (message) => {
@@ -223,9 +230,6 @@ export function apply(ctx, config = {}) {
       textpatch: cfg.textpatch,
     }
   }
-
-  // 宿主适配层：钩子名/事件来源/续跑能力集中在这里，换宿主只改这一处
-  const host = createHost(ctx, { home })
 
   installAssembleHook(ctx, () => ({ ...injectOptions(), host }))
 
@@ -277,7 +281,7 @@ export function apply(ctx, config = {}) {
     )
   }
 
-  if (cfg.stripMnemon !== false) installMnemonStrip(ctx, warn)
+  if (cfg.stripMnemon !== false) installMnemonStrip(ctx, warn, { host })
 
   // 正反馈闭环：吃真实轮次信号，回灌变体选择与定向 recover 文本。
   let loop = null
