@@ -208,7 +208,7 @@ Relay 在线状态仍在核心卡里显示，但不再提供重启入口；掉�
 | `playbookSimThreshold` | `0.5` | 指纹相似阈值 |
 | `playbookMinScore` | `0.65` | 可交付分阈值 |
 | `playbookMaxEntries` | `64` | 库上限 |
-| `relayKeepalive` | `true` | relay 掉线自动拉起（后台，不占界面） |
+| `relayKeepalive` | `true` | relay 掉线自动拉起（后台，不占界面；崩了会退避，30s→10min） |
 | `relayPort` | `47821` | 探活端口 |
 | `relayCheckMs` | `30000` | 探活周期 |
 | `relayScript` | `/sdcard/Download/DSH-Go/purge-relay.mjs` | 拉起用脚本 |
@@ -298,7 +298,7 @@ lib/                23 个模块（注入/文本/补丁/压制/闭环/门禁/rel
 lib/gate/           6 个门禁模块
 patches/            patches.json(57) + textpatch.json(53) + core.mjs + purge-patch.mjs(CLI) + gen-textpatch.mjs
 assets/             default-prompt.md(25240 B) + categories.json(4 条内置)
-test/               12 组 73 项单测（装配冒烟 / schema / relay / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
+test/               12 组 76 项单测（装配冒烟 / schema / relay / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
 install.sh          装插件 + 补丁自检
 cordis.patch.yml    把插件插进宿主列表
 package.json        清单 + dshGo 界面声明

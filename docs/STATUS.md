@@ -10,7 +10,7 @@
 | 分类层 | `lib/categories.js` + `categories.json` | 11 条（内置 4 + 覆盖层 8，按 id 合并），组装时按标记块重算 |
 | 文本层 | `lib/textpatch.js` + `patches/textpatch.json` | 53 条规则，`auto` 模式；补丁健康时不介入 |
 | 补丁层 | `lib/patch.js` + `patches/lib/core.mjs` | 57/57 applied，启动 10 s 自检 + 6 h 复检 |
-| relay 保活 | `lib/relay.js` | 30 s 探活 47821，掉线 detached 拉起；状态写 `relay-keepalive.json` |
+| relay 保活 | `lib/relay.js` | 30 s 探活 47821，掉线 detached 拉起；连续失败按 30s→10min 退避；只在有 provider 指向时才拉；状态写 `relay-keepalive.json` |
 | 压制层 | `lib/pressure.js` | 5 档（L0–L4），按题材学习，落 `pressure.json` |
 | 拒答续跑 | `lib/recover.js` | 9 组正则，每会话上限 2、冷却 60 s |
 | 闭环 | `lib/loop.js` | UCB1(c=0.6)，按 模型×上下文 记账 |
@@ -40,7 +40,7 @@ spec → 判据 → 干净度 → 分级拆解 → 组合语义 → 契约字段
 ## 自检
 
 ```sh
-# 插件单测（73 项）
+# 插件单测（76 项）
 node --test "plugins/dsh-go-purge/test/*.test.js"
 
 # 补丁分布

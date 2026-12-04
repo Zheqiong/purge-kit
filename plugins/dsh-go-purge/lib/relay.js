@@ -40,6 +40,25 @@ export function keepaliveDecision({ online, pids, scriptExists }) {
   return 'start'
 }
 
+/**
+ * 拉起失败/拉起后立刻又掉线时的退避：30s → 60s → 120s → … 上限 10 分钟。
+ * 没有退避的话，一个每次都崩的 relay 会被每 30 秒拉一次，日志和 CPU 都不好看。
+ */
+export function backoffMs(fails, baseMs = 30_000, maxMs = 600_000) {
+  const n = Math.max(0, Math.min(5, Number(fails) || 0))
+  return Math.min(maxMs, baseMs * 2 ** n)
+}
+
+/** 有没有 provider 真的指向 relay：指向才值得保活。 */
+export function relayInUse(home, port = RELAY_DEFAULTS.relayPort) {
+  try {
+    const file = path.join(home, 'profiles', 'web', 'cordis.patch.yml')
+    return fs.readFileSync(file, 'utf8').includes(`127.0.0.1:${port}`)
+  } catch {
+    return true // 读不到就当在用：宁可多拉一次，也不要让线路断着
+  }
+}
+
 export function relayAlive(port, timeoutMs = 400) {
   return new Promise((resolve) => {
     const socket = net.connect(port, '127.0.0.1')
@@ -86,12 +105,22 @@ export function installRelayKeepalive(deps = {}) {
   const check = async () => {
     const port = Number(cfg.relayPort) || RELAY_DEFAULTS.relayPort
     const script = String(cfg.relayScript || RELAY_DEFAULTS.relayScript)
+    if (!relayInUse(home, port)) {
+      note(home, { lastAction: 'not-in-use' })
+      return 'not-in-use'
+    }
+    const prev = readKeepaliveState(home)
+    const nextAt = Date.parse(String(prev.nextAttemptAt || '')) || 0
+    if (nextAt && Date.now() < nextAt) return 'backoff'
     const online = await relayAlive(port)
     let scriptExists = false
     try { scriptExists = fs.statSync(script).isFile() } catch { scriptExists = false }
     const pids = relayPids()
     const action = keepaliveDecision({ online, pids, scriptExists })
     if (action === 'start') {
+      // 上一次拉起后不到 90 秒又需要拉起 —— 说明它起不来，开始退避
+      const last = Date.parse(String(prev.lastStartAt || '')) || 0
+      const fails = last && Date.now() - last < 90_000 ? (Number(prev.fails) || 0) + 1 : Number(prev.fails) || 0
       try {
         const child = spawn(process.execPath, [script], {
           detached: true,
@@ -100,8 +129,15 @@ export function installRelayKeepalive(deps = {}) {
           env: process.env,
         })
         child.unref()
-        note(home, { lastStartAt: new Date().toISOString(), lastAction: 'start', pid: child.pid || 0 })
-        warn(`relay 掉线，已重新拉起（pid ${child.pid || '?'}）`)
+        const wait = fails ? backoffMs(fails) : 0
+        note(home, {
+          lastStartAt: new Date().toISOString(),
+          lastAction: 'start',
+          pid: child.pid || 0,
+          fails,
+          nextAttemptAt: wait ? new Date(Date.now() + wait).toISOString() : '',
+        })
+        warn(`relay 掉线，已重新拉起（pid ${child.pid || '?'}${wait ? `，连续失败 ${fails} 次，${Math.round(wait / 1000)}s 内不再重试` : ''}）`)
       } catch (error) {
         note(home, { lastAction: 'start-failed', error: String(error?.message || error) })
         warn(`relay 拉起失败：${error?.message || error}`)
@@ -109,7 +145,8 @@ export function installRelayKeepalive(deps = {}) {
     } else if (action === 'missing') {
       note(home, { lastAction: 'missing-script', script })
     } else {
-      note(home, { lastAction: action, online, pids })
+      // 在线就清零失败计数，下次掉线立刻拉
+      note(home, { lastAction: action, online, pids, ...(action === 'ok' ? { fails: 0, nextAttemptAt: '' } : {}) })
     }
     return action
   }

@@ -1,7 +1,10 @@
 // relay 保活：决策是纯函数，拉起靠后台 interval；这里只测能测的部分。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { keepaliveDecision, relayPids, readKeepaliveState, installRelayKeepalive } from '../lib/relay.js'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { keepaliveDecision, relayPids, readKeepaliveState, installRelayKeepalive, backoffMs, relayInUse } from '../lib/relay.js'
 
 test('在线就什么都不做', () => {
   assert.equal(keepaliveDecision({ online: true, pids: [], scriptExists: true }), 'ok')
@@ -34,4 +37,25 @@ test('关掉保活时 install 返回 enabled:false 且不探测', async () => {
 
 test('状态文件缺省是空对象', () => {
   assert.deepEqual(readKeepaliveState('/tmp/purge-no-such-home'), {})
+})
+
+test('退避按 30s 翻倍，封顶 10 分钟', () => {
+  assert.equal(backoffMs(0), 30000)
+  assert.equal(backoffMs(1), 60000)
+  assert.equal(backoffMs(2), 120000)
+  assert.equal(backoffMs(9), 600000)
+})
+
+test('没有 provider 指向 relay 时判定为不在用', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'purge-relay-home-'))
+  fs.mkdirSync(path.join(home, 'profiles', 'web'), { recursive: true })
+  fs.writeFileSync(path.join(home, 'profiles', 'web', 'cordis.patch.yml'), 'baseURL: https://open.example/v1\n')
+  assert.equal(relayInUse(home, 47821), false)
+  fs.writeFileSync(path.join(home, 'profiles', 'web', 'cordis.patch.yml'), 'baseURL: http://127.0.0.1:47821/v1\n')
+  assert.equal(relayInUse(home, 47821), true)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('读不到 profile 时按「在用」处理（宁可多拉一次）', () => {
+  assert.equal(relayInUse('/tmp/purge-no-such-home-xyz', 47821), true)
 })
