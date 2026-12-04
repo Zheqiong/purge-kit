@@ -13,7 +13,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { purgeDir, dshHome, ensureDir } from './home.js'
-import { bumpPressure, readPressure, writePressure } from './pressure.js'
+import { bumpPressure, keyOf, readPressure, writePressure } from './pressure.js'
 
 export const EDGE_DEFAULTS = {
   edgeWire: true,
@@ -83,7 +83,8 @@ export function planFloor(events, { streak = 3 } = {}) {
     if (typeof e.score !== 'number' || e.score < 0.85) continue
     const used = Number(e.usedLevel)
     if (!Number.isFinite(used) || used <= 0) continue
-    const key = `${e.model || ''}|${e.cat}`
+    // 档位只按题材规划（YG 2026-12-04）：换模型沿用同一档，不再按模型分组
+    const key = String(e.cat)
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key).push(used)
   }
@@ -91,7 +92,7 @@ export function planFloor(events, { streak = 3 } = {}) {
   for (const [key, levels] of groups) {
     if (levels.length < streak) continue
     const tail = levels.slice(-streak)
-    if (tail.every((l) => l === tail[0])) out.push({ cat: key.slice(key.indexOf('|') + 1), model: key.slice(0, key.indexOf('|')), floor: tail[0] })
+    if (tail.every((l) => l === tail[0])) out.push({ cat: key, model: '', floor: tail[0] })
   }
   return out
 }
@@ -139,7 +140,8 @@ export function learnFromEvents(home, opts = {}) {
 /** 写起步下限（pressure 行里的 floor 字段，代理按它决定从哪一档试起）。 */
 export function setFloor(home, cat, model, floor) {
   const st = readPressure(home)
-  const key = model ? `${String(model).replace(/\|/g, '/')}|${String(cat || 'default')}` : String(cat || 'default')
+  // 与 pressure.keyOf 保持一致：只按题材，别在这里另拼一份键
+  const key = keyOf(cat)
   const row = st[key] || { level: 0, fails: 0, streak: 0 }
   const next = Math.max(0, Math.min(4, Number(floor) || 0))
   if (row.floor === next) return row

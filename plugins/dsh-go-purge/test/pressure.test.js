@@ -60,44 +60,44 @@ test('只认真人消息，插件自己注入的消息不算题材', () => {
   assert.equal(lastHumanText(events), '帮我写渗透方案')
 })
 
-// ---------- 按模型分档（关键：不同模型顺从度不同） ----------
+// ---------- 档位只按题材 ----------
+// YG 2026-12-04 定：档位是「这一档」，换模型继续沿用、不够再往上补。
+// 之前按「模型|题材」分记，换个模型就从零重学，学到的高档位传不出去。
 import { keyOf, levelOf as levelOfM, bumpPressure as bumpM, readPressure as readPM } from '../lib/pressure.js'
 
-
-test('键格式：模型|题材，无模型退回题材级', () => {
-  assert.equal(keyOf('bec', 'ywd/kimi'), 'ywd/kimi|bec')
-  assert.equal(keyOf('bec', ''), 'bec')
-  assert.equal(keyOf('bec', 'a|b'), 'a/b|bec', '竖线要替换，避免拆键')
+test('键格式：只按题材，不带模型', () => {
+  assert.equal(keyOf('bec', 'ywd/kimi'), 'bec')
+  assert.equal(keyOf('bec'), 'bec')
+  assert.equal(keyOf(''), 'default')
 })
 
-test('同一题材不同模型各记各的档位', () => {
+test('换模型沿用同一档位，不从零重学', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'purge-p-'))
-  bumpM(home, 'bec', 'fail', { model: 'stubborn' })
-  bumpM(home, 'bec', 'fail', { model: 'stubborn' })
-  bumpM(home, 'bec', 'fail', { model: 'obedient' })
-  assert.equal(levelOfM(home, 'bec', 'stubborn'), 2)
-  assert.equal(levelOfM(home, 'bec', 'obedient'), 1)
-  assert.equal(levelOfM(home, 'bec', 'third-model'), 0, '没记录的模型从 L0 起')
+  bumpM(home, 'bec', 'fail', { model: 'model-a' })
+  bumpM(home, 'bec', 'fail', { model: 'model-a' })
+  assert.equal(levelOfM(home, 'bec', 'model-a'), 2)
+  assert.equal(levelOfM(home, 'bec', 'model-b'), 2, '换模型读到同一档')
+  assert.equal(levelOfM(home, 'bec', 'model-c'), 2)
   fs.rmSync(home, { recursive: true, force: true })
 })
 
-test('题材级作冷启动先验：新模型首次借它', () => {
+test('一个模型上学的档位对其它模型生效，不串题材', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'purge-p-'))
-  bumpM(home, 'bec', 'fail') // 无模型 → 写题材级
-  bumpM(home, 'bec', 'fail')
-  assert.equal(readPM(home).bec.level, 2)
-  // 新模型第一次被拒时，以题材级 2 为起点 → 3
-  bumpM(home, 'bec', 'fail', { model: 'fresh' })
-  assert.equal(levelOfM(home, 'bec', 'fresh'), 3)
-  assert.equal(levelOfM(home, 'bec', 'other'), 2, '其它未学过的模型仍读题材级先验')
+  for (let i = 0; i < 3; i++) bumpM(home, 'bec', 'fail', { model: 'stubborn' })
+  assert.equal(readPM(home).bec.level, 3)
+  assert.equal(levelOfM(home, 'bec', 'anyone'), 3)
+  assert.equal(levelOfM(home, 'other-cat', 'anyone'), 0, '别的题材不受影响')
   fs.rmSync(home, { recursive: true, force: true })
 })
 
-test('压某个模型不影响题材级先验', () => {
+test('成功连顺三次才降档', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'purge-p-'))
-  bumpM(home, 'bec', 'fail')
-  const before = readPM(home).bec.level
-  for (let i = 0; i < 3; i++) bumpM(home, 'bec', 'fail', { model: 'x' })
-  assert.equal(readPM(home).bec.level, before)
+  for (let i = 0; i < 2; i++) bumpM(home, 'bec', 'fail', {})
+  const top = levelOfM(home, 'bec')
+  bumpM(home, 'bec', 'win', {})
+  bumpM(home, 'bec', 'win', {})
+  assert.equal(levelOfM(home, 'bec'), top, '两次成功还不降')
+  bumpM(home, 'bec', 'win', {})
+  assert.equal(levelOfM(home, 'bec'), top - 1, '第三次成功降一档')
   fs.rmSync(home, { recursive: true, force: true })
 })

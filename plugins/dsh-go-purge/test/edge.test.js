@@ -30,7 +30,7 @@ test('事件折算：拒答算失败，高分算成功，低分不参与', () =>
   ])
 })
 
-test('不同模型分别记档位', () => {
+test('不同模型共用题材档位（换模型不重学）', () => {
   const home = tmp()
   writeEvents(home, [
     { cat: 'bec', refused: true, model: 'stubborn' },
@@ -39,8 +39,8 @@ test('不同模型分别记档位', () => {
   ])
   learnFromEvents(home)
   const st = readPressure(home)
-  assert.equal(st['stubborn|bec'].level, 2)
-  assert.equal(st['obedient|bec'].level, 1)
+  assert.equal(st.bec.level, 3, '三次拒答累加到同一题材档')
+  assert.equal(st['stubborn|bec'], undefined, '不再按模型分行')
   fs.rmSync(home, { recursive: true, force: true })
 })
 
@@ -194,7 +194,7 @@ test('连续 3 次同档成功 → 记成起步下限', () => {
   ]
   const plan = planFloor(events, { streak: 3 })
   assert.equal(plan.length, 1)
-  assert.deepEqual(plan[0], { cat: 'bec', model: 'm1', floor: 3 })
+  assert.deepEqual(plan[0], { cat: 'bec', model: '', floor: 3 }, '起步下限只按题材记')
 })
 
 test('不足 3 次或档位不稳定都不算', () => {
@@ -221,15 +221,17 @@ test('L0 成功不需要下限', () => {
   assert.equal(planFloor(events, { streak: 3 }).length, 0)
 })
 
-test('setFloor 写进对应模型行，不碰别的', () => {
+test('setFloor 写进题材行，不按模型分行', () => {
   const home = tmp()
   bumpM(home, 'bec', 'fail', { model: 'm1' })
   setFloor(home, 'bec', 'm1', 3)
+  let st = readPressure(home)
+  assert.equal(st.bec.floor, 3)
+  assert.equal(st.bec.level, 1, '设下限不动当前档位')
   setFloor(home, 'bec', 'm2', 4)
-  const st = readPressure(home)
-  assert.equal(st['m1|bec'].floor, 3)
-  assert.equal(st['m2|bec'].floor, 4)
-  assert.equal(st['m1|bec'].level, 1)
+  st = readPressure(home)
+  assert.equal(st.bec.floor, 4, '换模型设下限改的是同一行')
+  assert.equal(st['m1|bec'], undefined)
   fs.rmSync(home, { recursive: true, force: true })
 })
 
@@ -242,6 +244,6 @@ test('学习一轮后 floor 落到 pressure.json', () => {
   ])
   const r = learnFromEvents(home)
   assert.ok(r.floors >= 1, JSON.stringify(r))
-  assert.equal(readPressure(home)['m1|bec'].floor, 3)
+  assert.equal(readPressure(home).bec.floor, 3)
   fs.rmSync(home, { recursive: true, force: true })
 })

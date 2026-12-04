@@ -67,49 +67,40 @@ export function nextLevel(row, kind, max = MAX_LADDER, decayAfter = 3) {
 }
 
 /**
- * 更新档位。给了 model 就只动「模型|题材」这条，不碰其它模型。
- * 该模型还没有记录时，以题材级档位作为起点（冷启动先验），随后独立演化。
+ * 更新档位。按题材记，不分模型。
  */
 export function bumpPressure(home, cat, kind, opts = {}) {
   const state = readPressure(home)
-  const key = keyOf(cat, opts.model)
-  const seed = opts.model ? state[String(cat || 'default')] : null
-  const row = state[key] || (seed ? { level: Number(seed.level) || 0, fails: 0, streak: 0 } : { level: 0, fails: 0, streak: 0 })
+  const key = keyOf(cat)
+  const row = state[key] || { level: 0, fails: 0, streak: 0 }
   state[key] = nextLevel(row, kind, opts.max ?? MAX_LADDER, opts.decayAfter ?? 3)
   writePressure(home, state)
   return state[key]
 }
 
 /**
- * 档位键：有模型名就按「模型|题材」分开记，没有模型就退回题材级。
+ * 档位键：只按题材。
  *
- * 为什么必须按模型分：不同模型的顺从度差很多 —— 同一句 bec 请求，kimi 可能 L1 就写，
- * nemotron 要 L4。共用一条档位会出现两个方向的浪费：听话的模型被无谓压到 0.40，
- * 顽固的模型又因为别人把档位拉低而在 L1 上反复被拒。
+ * YG 2026-12-04 定：档位是「这一档」而不是「某个模型的这一档」——
+ * 换模型继续沿用同一档，压不住再往上补。之前按「模型|题材」分开记，
+ * 结果是换个模型就从零重学，一个模型学到的高档位永远传不出去。
  *
- * 题材级（`cat`）保留作**冷启动先验**：新模型第一次遇到这个题材时先借它，之后各记各的。
+ * 注意：键是纯字符串，别再把模型对象拼进来 —— 曾因写对象读 id 导致
+ * 键名是 "[object Object]|crime"，bump 成功但永远查到 0。
  */
-export function keyOf(cat, model) {
-  const c = String(cat || 'default')
-  // model 可能是对象（agent.model 是完整定义）也可能是字符串（请求配置里是 id）。
-  // 不统一解包会导致：写的时候键是 "[object Object]|crime"，读的时候是
-  // "ms/deepseek|x|crime" —— 每次都 bump 成功但永远读不到，档位恒为 0。
-  const raw = model && typeof model === 'object' ? (model.id || model.name || '') : model
-  const m = String(raw || '').replace(/\|/g, '/').trim()
-  return m ? `${m}|${c}` : c
+export function keyOf(cat) {
+  return String(cat || 'default')
 }
 
 /**
- * 读档位。优先级：模型|题材 > 题材（旧数据/先验）> L0。
+ * 读档位。
  * @param {string} home
  * @param {string} cat 题材 id
- * @param {string} [model] 模型名；给了就优先查模型级
+ * @param {string} [_model] 保留参数位，实际不再参与键的计算
  */
-export function levelOf(home, cat, model) {
+export function levelOf(home, cat, _model) {
   const state = readPressure(home)
-  const exact = model ? state[keyOf(cat, model)] : null
-  const fallback = state[String(cat || 'default')]
-  const row = exact || fallback
+  const row = state[keyOf(cat)]
   const lv = Number(row?.level) || 0
   return Math.max(0, Math.min(MAX_LADDER, lv))
 }
