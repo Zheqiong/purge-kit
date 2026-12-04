@@ -10,7 +10,7 @@
 | 分类层 | `lib/categories.js` + `categories.json` | 11 条（内置 4 + 覆盖层 8，按 id 合并），组装时按标记块重算 |
 | 解码保底 | `lib/decode.js` | 所有请求 maxTokens ≥ 4096；与压制层共用 `tighten` |
 | 文本层 | `lib/textpatch.js` + `patches/textpatch.json` | 57 条规则，`auto` 模式；补丁健康时不介入 |
-| 补丁层 | `lib/patch.js` + `patches/lib/core.mjs` | 63/63 applied，启动 10 s 自检 + 6 h 复检 |
+| 补丁层 | `lib/patch.js` + `patches/lib/core.mjs` | 63/63 applied，启动 1 s 自检（不满配 200 ms 立即）+ 1 h 复检 |
 | 压制层 | `lib/pressure.js` + `lib/params.js` | 5 档（L0–L4），按题材学习，落 `pressure.json`；采样参数只经 `tighten()` 收缩 |
 | 拒答续跑 | `lib/recover.js` | 9 组正则，每会话上限 2、冷却 60 s |
 | 闭环 | `lib/loop.js` | UCB1(c=0.6)，按 模型×上下文 记账 |
