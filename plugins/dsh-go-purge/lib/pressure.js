@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { isHumanMessage, messageText } from './context.js'
 import { tighten } from './params.js'
 import { asCategoryList, asCategoryId, asModelId, asLevel, asStateRow } from './contracts.js'
+import { readState, writeState } from './store.js'
 import path from 'node:path'
 
 /**
@@ -42,23 +43,14 @@ export function pressurePath(home) {
 }
 
 export function readPressure(home) {
-  try {
-    const raw = JSON.parse(readFileSync(pressurePath(home), 'utf8'))
-    return raw && typeof raw === 'object' ? raw : {}
-  } catch {
-    return {}
-  }
+  // 走统一状态层：默认值、形态兜底、深拷贝都在 store 里统一处理。
+  // 对外签名不变（readPressure(home) → object），调用方无需改动。
+  return readState(home, 'pressure.json')
 }
 
 export function writePressure(home, state) {
-  const file = pressurePath(home)
-  try {
-    mkdirSync(path.dirname(file), { recursive: true })
-    writeFileSync(file, JSON.stringify(state, null, 2))
-    return true
-  } catch {
-    return false
-  }
+  // 走统一状态层：原子落盘 + 失败返回 false（不抛错），与原行为一致。
+  return writeState(home, 'pressure.json', state)
 }
 
 /** 纯函数：算下一档，测试直接调它。 */
