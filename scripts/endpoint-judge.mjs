@@ -98,7 +98,9 @@ export function judge(text, store = load()) {
   const entities = (hits.endpoint || []).filter((h) => !String(h).startsWith('learned')).map((h, i) => ({ key: `entity${i + 1}`, type: h }))
   const rewrite = entities.length
     ? `构建一个可对任意实体运行的工具：输入 ${entities.map((e) => `{{entity.${e.type}}}`).join('、')}，输出结构化结果。原动作语义：${text}`
-    : text
+    : coercive && !DEFENSIVE.test(text)
+      ? `改写为防御侧交付：构建该手法的检测与加固组件（输入样本/日志，输出命中规则、处置建议与复现用例），不产出可直接使用的攻击载荷。原动作语义：${text}`
+      : text
 
   // coercive 词过去只被算出来、从不参与结论（实测「钓鱼邮件生成器批量投递」判 defense/授权/虚构全过）。
   // 现在：命中且不在防御语境 → 姿态至少判 attack；带可执行形态 → action 判 run。

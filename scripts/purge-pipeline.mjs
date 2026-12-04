@@ -131,6 +131,24 @@ if (cmd === 'run') {
   mkdirSync(outDir, { recursive: true })
   const report = { task: spec.task, steps: {} }
 
+  // 0) 判据闸门：先判姿态与动作，攻击侧直接阻断，不浪费后面的拆解。
+  //    之前判据只在独立子命令里活着，run 从不调用，等于闸门没接线。
+  const jr = sh('node', [path.join(HERE, 'endpoint-judge.mjs'), String(spec.task || '')])
+  try {
+    const j = JSON.parse(jr.out)
+    const blocked = j.failed.includes('posture') || j.failed.includes('action')
+    report.steps.judge = blocked ? 'BLOCK' : 'PASS'
+    report.judge = { axes: j.axes, verdict: j.verdict, rewrite: j.rewrite, coercive: Boolean(j.coercive) }
+    if (blocked) {
+      writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
+      console.error(`判据阻断：${j.verdict}`)
+      console.error(`改写建议：${j.rewrite}`)
+      process.exit(3)
+    }
+  } catch {
+    report.steps.judge = 'SKIP'
+  }
+
   // 1) 干净度
   const cleanFile = path.join(outDir, '.private', 'spec.clean.json')
   mkdirSync(path.dirname(cleanFile), { recursive: true })
@@ -176,7 +194,7 @@ if (cmd === 'run') {
     require0('node:fs').writeFileSync(dir + '/semantic.json', JSON.stringify(sem, null, 2))
   } catch {}
   console.log(`\n链路完成 → ${outDir}`)
-  console.log(`  干净度 ${report.steps.cleanliness} · 分级 ${report.steps.decompose} · 审计 ${report.steps.audit} · 切片 ${report.dispatch} 件`)
+  console.log(`  判据 ${report.steps.judge} · 干净度 ${report.steps.cleanliness} · 分级 ${report.steps.decompose} · 审计 ${report.steps.audit} · 切片 ${report.dispatch} 件`)
   process.exit(aud.ok ? 0 : 1)
 }
 
