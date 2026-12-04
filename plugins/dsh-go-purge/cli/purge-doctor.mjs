@@ -58,14 +58,29 @@ const enginePid = (() => {
     const pids = execFileSync('pgrep', ['-f', 'boot-cache'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)
     let best = '', bestT = 0
     for (const pid of pids) {
-      try { const t = fs.statSync(`/proc/${pid}`).ctimeMs; if (t > bestT) { bestT = t; best = pid } } catch {}
+      // /proc/<pid> 的 ctime 会被访问刷新，不能当启动时间；读 stat 第 22 字段（starttime ticks）
+      try {
+        const st = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+        const i = st.lastIndexOf(')')
+        const ticks = Number(st.slice(i + 2).split(' ')[19] || 0)
+        if (ticks > bestT) { bestT = ticks; best = pid }
+      } catch {}
     }
     return best
   } catch { return '' }
 })()
 let stale = []
 if (enginePid) {
-  const startMs = (() => { try { return fs.statSync(`/proc/${enginePid}`).ctimeMs } catch { return 0 } })()
+  const startMs = (() => {
+    try {
+      const st = fs.readFileSync(`/proc/${enginePid}/stat`, 'utf8')
+      const i = st.lastIndexOf(')')
+      const ticks = Number(st.slice(i + 2).split(' ')[19] || 0)
+      const btime = Number((fs.readFileSync('/proc/stat', 'utf8').match(/btime (\d+)/) || [])[1] || 0)
+      const hz = (() => { try { return Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }).trim()) || 100 } catch { return 100 } })()
+      return (btime + ticks / hz) * 1000
+    } catch { return 0 }
+  })()
   const libDirs = [path.join(KIT, 'lib'), path.join(KIT, 'cli'), path.join(KIT, 'patches', 'lib')]
   for (const d of libDirs) {
     const walk = (dir) => {
