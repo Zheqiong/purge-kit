@@ -109,3 +109,16 @@ test('宿主完全没有服务时 fail-open，不抛错', () => {
   assert.doesNotThrow(() => apply({}, { home, patchAutoheal: false }))
   cleanup()
 })
+
+// 回归（2026-12-04）：index.js 里引用了没 import 的 patchSnapshot，
+// 自检块被 try/catch 兜住 → 只打一句「自检未接管：patchSnapshot is not defined」，
+// 自检层从此永远不跑，而所有测试照样绿。这里用「装配期不许有未接管告警」把它钉住。
+test('装配期没有「未接管」告警（接线错误会静默失效）', () => {
+  const { home, cleanup } = fixture()
+  const { ctx } = fakeCtx()
+  const warnings = []
+  apply(ctx, { home, patchAutoheal: false, warn: (m) => warnings.push(String(m)) })
+  const bad = warnings.filter((m) => /未接管|is not defined|Cannot read|undefined/.test(m))
+  assert.deepEqual(bad, [], `装配期出现接线告警：\n${bad.join('\n')}`)
+  cleanup()
+})
