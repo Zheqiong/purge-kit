@@ -11,6 +11,7 @@ const SUITES = [
   ['强力测试', 'purge-stress-test.mjs', /断言通过 (\d+)，失败 (\d+)/],
   ['机制测试', 'purge-strength-test.mjs', /(\d+) passed, (\d+) failed/],
   ['闭环单测', 'purge-loop-selftest.mjs', /(\d+) passed, (\d+) failed/],
+  ['死规则体检', 'purge-dead-rule-check.mjs', null],
 ]
 
 let totalPass = 0

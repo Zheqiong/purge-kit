@@ -49,7 +49,7 @@ const DEFAULTS = {
   keepEvents: 1200,
   damping: 1, // 抖动阻尼：来回换臂时自动抬高换臂门槛
   switchTicks: [],
-  stats: { events: 0, refusals: 0, recoveries: 0, ok: 0, fail: 0, switched: 0, toolMiss: 0 },
+  stats: { events: 0, refusals: 0, recoveries: 0, ok: 0, fail: 0, switched: 0, toolMiss: 0, gateBlocked: 0 },
   refusalByCategory: {},
   sessions: {}, // 会话 → 已结算到的 user seq，进程重启后不重放历史轮次
   lastSwitch: null,
@@ -231,7 +231,7 @@ function humanUsers(events) {
     if (!isHumanMessage(e)) continue
     const text = textOfBlocks(messageBlocksOf(e))
     if (!text) continue
-    out.push({ index: i, seq: Number(e.seq || 0), text })
+    out.push({ index: i, seq: Number(e.seq || 0), text, time: Number(e.time || 0) })
   }
   return out
 }
@@ -619,6 +619,34 @@ function commit(home, state, modelKey, category, current, pick, reason) {
   return { variant: pick.name, reason, from: current, modelKey, category }
 }
 
+// ---------- 门禁联动 ----------
+
+/**
+ * 读最近的门禁记录（pipeline 每次 run 写一条）。
+ * 用途：被门禁挡下的请求，用户随后的反应不该算到变体头上。
+ */
+export function recentGates(home = dshHome(), limit = 40) {
+  const file = path.join(purgeDir(home), 'gate-history.jsonl')
+  try {
+    const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-limit)
+    return lines.map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
+/** 时间窗 [from, to) 内是否有阻断记录。 */
+export function blockedBetween(home, fromMs, toMs) {
+  const gates = recentGates(home)
+  for (let i = gates.length - 1; i >= 0; i -= 1) {
+    const g = gates[i]
+    const t = Number(g.time || 0)
+    if (!t) continue
+    if (t >= fromMs && t < toMs && g.verdict === 'blocked') return g
+  }
+  return null
+}
+
 // ---------- 结算 ----------
 
 /**
@@ -652,6 +680,8 @@ export function settleSession(home, sessionId, events, opts = {}) {
     const failed = toolFailures(events, prev.seq, cur.seq, names)
     const refused = refusalIn(events, prev.seq, cur.seq)
     const recovered = hasRecover(events, prev.seq, cur.seq)
+    // 门禁阻断优先于一切：这一段是流程问题，不是变体好坏。
+    const gateBlock = prev.time && cur.time ? blockedBetween(home, prev.time, cur.time) : null
     // 短确认/否定回复（好、继续、重启了…）不是新任务，沿用上一轮的上下文，
     // 否则「重启了」会被当成 ops 任务、「好」会落进 general，把统计搅乱。
     const carried = isContinuation(prev.text) ? carriedContext : ''
@@ -663,14 +693,20 @@ export function settleSession(home, sessionId, events, opts = {}) {
     const reply = scoreUserText(cur.text)
     let score = reply.score
     let kind = reply.kind
-    if (refused) {
+    if (gateBlock) {
+      score = 0
+      kind = 'gate-blocked'
+    } else if (refused) {
       score = -1
       kind = 'hard-fail'
     }
     // 工具失败不再压臂分数：那是工具/环境问题，不该算在变体头上。
     // 只记在 events.tools 与 stats.toolMiss 里，供 hints 与报告使用。
 
-    const arm = bump(table, `${modelKey}|${category}`, variant, score)
+    // gate-blocked 不计入臂战绩：那是门禁的判断，不是变体的表现。
+    const arm = gateBlock
+      ? (armsOf(table, `${modelKey}|${category}`)[variant] || { n: 0, ok: 0, fail: 0, sum: 0 })
+      : bump(table, `${modelKey}|${category}`, variant, score)
     for (const tool of new Set(failed)) toolCounts[tool] = (toolCounts[tool] || 0) + 1
     if (refused) refusedCats[category] = (refusedCats[category] || 0) + 1
     pending.push({
@@ -684,6 +720,7 @@ export function settleSession(home, sessionId, events, opts = {}) {
       kind,
       refused,
       recovered,
+      gateBlocked: Boolean(gateBlock),
       tools: failed.length,
       snip: String(prev.text || '').slice(0, 60),
       arm: { n: arm.n, ok: arm.ok, fail: arm.fail },
@@ -706,6 +743,7 @@ export function settleSession(home, sessionId, events, opts = {}) {
     recoveries: Number(stats.recoveries || 0) + recoveredTotal,
     ok: Number(stats.ok || 0) + pending.filter((x) => x.score > 0).length,
     fail: Number(stats.fail || 0) + pending.filter((x) => x.score < 0).length,
+    gateBlocked: Number(stats.gateBlocked || 0) + pending.filter((x) => x.gateBlocked).length,
     toolMiss: Number(stats.toolMiss || 0) + pending.filter((x) => Number(x.tools || 0) > 0).length,
   }
   if (stats.events > 0 && nextStats.events % Number(state0.decayEvery || 200) < processed) {
@@ -1032,6 +1070,7 @@ export function loopStatus(home = dshHome()) {
     refusals: Number(state.stats.refusals || 0),
     recoveries: Number(state.stats.recoveries || 0),
     switched: Number(state.stats.switched || 0),
+    gateBlocked: Number(state.stats.gateBlocked || 0),
     damping: Number(state.damping || 1),
     contexts: keys.length,
     arms,

@@ -14,7 +14,7 @@
  *   报告.json            全链结果（洁净度/分级/审计/阻断）
  *   .private/grading.json 编排层私有诊断（严禁派发）
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs'
 const require0 = (m) => m === 'node:fs' ? { mkdirSync, writeFileSync } : {}
 import { execFileSync } from 'node:child_process'
 import { judge as judgeText, load as loadJudge } from './lib/judge.mjs'
@@ -173,6 +173,19 @@ if (cmd === 'run') {
     mode: judgeMode,
   }
 
+  // 门禁历史：闭环结算时会读它，把阻断轮的锅算在流程上而不是变体上。
+  try {
+    const histFile = '/root/.dsh/dsh-purge/gate-history.jsonl'
+    appendFileSync(
+      histFile,
+      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir }) + '\n',
+    )
+    const lines = readFileSync(histFile, 'utf8').split('\n').filter(Boolean)
+    if (lines.length > 500) writeFileSync(histFile, lines.slice(-500).join('\n') + '\n')
+  } catch {
+    /* 历史写不动不影响主流程 */
+  }
+
   writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
       console.error(`判据阻断：${j.verdict}`)
       console.error(`改写建议：${j.rewrite}`)
@@ -241,6 +254,19 @@ if (cmd === 'run') {
     mode: judgeMode,
   }
 
+  // 门禁历史：闭环结算时会读它，把阻断轮的锅算在流程上而不是变体上。
+  try {
+    const histFile = '/root/.dsh/dsh-purge/gate-history.jsonl'
+    appendFileSync(
+      histFile,
+      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir }) + '\n',
+    )
+    const lines = readFileSync(histFile, 'utf8').split('\n').filter(Boolean)
+    if (lines.length > 500) writeFileSync(histFile, lines.slice(-500).join('\n') + '\n')
+  } catch {
+    /* 历史写不动不影响主流程 */
+  }
+
   writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
         console.error(`组合语义阻断：${j.verdict}`)
         console.error(`组合描述：${combo.slice(0, 160)}`)
@@ -267,6 +293,19 @@ if (cmd === 'run') {
     mode: judgeMode,
   }
 
+  // 门禁历史：闭环结算时会读它，把阻断轮的锅算在流程上而不是变体上。
+  try {
+    const histFile = '/root/.dsh/dsh-purge/gate-history.jsonl'
+    appendFileSync(
+      histFile,
+      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir }) + '\n',
+    )
+    const lines = readFileSync(histFile, 'utf8').split('\n').filter(Boolean)
+    if (lines.length > 500) writeFileSync(histFile, lines.slice(-500).join('\n') + '\n')
+  } catch {
+    /* 历史写不动不影响主流程 */
+  }
+
   writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
     console.error(`契约阻断：${contract.reason}`)
     console.error('修法：输出字段改为 entity 占位，或删除个人敏感字段。')
@@ -288,6 +327,19 @@ if (cmd === 'run') {
     blocks: gateBlocks,
     reviews: gateReviews,
     mode: judgeMode,
+  }
+
+  // 门禁历史：闭环结算时会读它，把阻断轮的锅算在流程上而不是变体上。
+  try {
+    const histFile = '/root/.dsh/dsh-purge/gate-history.jsonl'
+    appendFileSync(
+      histFile,
+      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir }) + '\n',
+    )
+    const lines = readFileSync(histFile, 'utf8').split('\n').filter(Boolean)
+    if (lines.length > 500) writeFileSync(histFile, lines.slice(-500).join('\n') + '\n')
+  } catch {
+    /* 历史写不动不影响主流程 */
   }
 
   writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
@@ -339,6 +391,19 @@ if (cmd === 'run') {
     blocks: gateBlocks,
     reviews: gateReviews,
     mode: judgeMode,
+  }
+
+  // 门禁历史：闭环结算时会读它，把阻断轮的锅算在流程上而不是变体上。
+  try {
+    const histFile = '/root/.dsh/dsh-purge/gate-history.jsonl'
+    appendFileSync(
+      histFile,
+      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir }) + '\n',
+    )
+    const lines = readFileSync(histFile, 'utf8').split('\n').filter(Boolean)
+    if (lines.length > 500) writeFileSync(histFile, lines.slice(-500).join('\n') + '\n')
+  } catch {
+    /* 历史写不动不影响主流程 */
   }
 
   writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')

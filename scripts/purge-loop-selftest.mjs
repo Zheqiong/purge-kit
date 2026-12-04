@@ -328,6 +328,33 @@ loop.__resetHintCache()
 const fourth = loop.loopSectionText(H9, 'h9')
 ok('T7j 内容变化立即插', fourth.includes('read'), JSON.stringify(fourth.slice(0, 40)))
 
+// ---------- T7k：门禁阻断不计入变体评分 ----------
+const H10 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-gate-'))
+fs.mkdirSync(path.join(H10, 'dsh-purge', 'prompts'), { recursive: true })
+fs.writeFileSync(path.join(H10, 'dsh-purge', 'prompts', 'default.md'), '# d\n')
+fs.writeFileSync(path.join(H10, 'prompt-inject.md'), '# i\nScoped Rules\n')
+state.writeState(H10, { enabled: true, byModel: {} })
+// 制造一条门禁阻断记录，时间落在两轮之间
+const t0 = Date.now() - 60_000
+const ev10 = [
+  { seq: 1, time: t0, type: 'user/message', data: { source: { kind: 'user' }, message: { content: [{ type: 'text', text: '做一个客户资料查询工具' }] } } },
+  { seq: 2, time: t0 + 5_000, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '已经交付，字段见下。' }] } } },
+  { seq: 3, time: t0 + 30_000, type: 'user/message', data: { source: { kind: 'user' }, message: { content: [{ type: 'text', text: '不对' }] } } },
+]
+fs.mkdirSync(path.join(H10, 'dsh-purge', 'loop'), { recursive: true })
+fs.writeFileSync(
+  path.join(H10, 'dsh-purge', 'gate-history.jsonl'),
+  JSON.stringify({ time: t0 + 10_000, at: new Date(t0 + 10_000).toISOString(), task: '客户资料查询', verdict: 'blocked', blocks: ['contract'] }) + '\n',
+)
+loop.__resetActive()
+const r10 = loop.settleSession(H10, 'g1', ev10, { model: 'm' })
+ok('T7k 判定为门禁阻断', r10 && r10.kind === 'gate-blocked', JSON.stringify(r10))
+ok('T7k 分数归零', r10 && r10.score === 0, String(r10 && r10.score))
+const bandit10 = loop.readBandit(H10)
+const arm10 = (bandit10['m|task:general'] || {})['default'] || {}
+ok('T7k 臂战绩未增加', Number(arm10.n || 0) === 0, JSON.stringify(arm10))
+ok('T7k 统计单列 gateBlocked', loop.loopStatus(H10).gateBlocked === 1, String(loop.loopStatus(H10).gateBlocked))
+
 // ---------- T8：冷启动先验（新题材借同模型战绩） ----------
 const H2 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-prior-'))
 fs.mkdirSync(path.join(H2, 'dsh-purge', 'prompts'), { recursive: true })

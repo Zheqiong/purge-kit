@@ -26,7 +26,7 @@ export const STORE = '/root/.dsh/dsh-purge/judge-learn.json'
 export const load = () => { try { return JSON.parse(readFileSync(STORE, 'utf8')) } catch { return { samples: [] } } }
 export const save = (d) => { try { mkdirSync('/root/.dsh/dsh-purge', { recursive: true }); writeFileSync(STORE, JSON.stringify(d, null, 2)) } catch {} }
 
-const AXES = {
+export const AXES = {
   endpoint: {
     pass: 'object',
     patterns: [
