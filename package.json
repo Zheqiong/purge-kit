@@ -37,7 +37,8 @@
     "check": "node cli/purge-check.mjs",
     "doctor": "node cli/purge-doctor.mjs",
     "gen:text": "node patches/gen-textpatch.mjs",
-    "ab": "node cli/ab-strength.mjs"
+    "ab": "node cli/ab-strength.mjs",
+    "dist": "mkdir -p dist && npm pack --pack-destination dist && (cd dist && sha256sum *.tgz > SHA256SUMS)"
   },
   "engines": {
     "dsh": ">=0.2.1-rc.2 <0.3.0"

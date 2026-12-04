@@ -16,13 +16,38 @@ docs/         状态总览、插件详解、工程记录、边界结论
 
 ## 安装
 
-```sh
-# 插件市场里贴仓库地址（推荐）
-#   https://github.com/Zheqiong/purge-kit
+**方式一：下载即用（不需要 git、不需要联网到 GitHub）**
 
-# 或者命令行
+右击另存 → 得到 `dsh-go-purge-0.7.7.tgz`，然后：
+
+```sh
+dsh plugin --profile web add ~/Download/dsh-go-purge-0.7.7.tgz
+am force-stop io.github.ccch1mneyyy.dsh_app    # 重启引擎
+purge_doctor                                    # 看补丁层是不是 57/57
+```
+
+下载地址（仓库内 `dist/`，跟着版本走）：
+
+```
+https://github.com/Zheqiong/purge-kit/raw/main/dist/dsh-go-purge-0.7.7.tgz
+```
+
+校验：`dist/SHA256SUMS`，当前 `f2a81c65…a8cbbdc`。
+
+**方式二：命令行直装（需要那台机器上有 git）**
+
+```sh
 dsh plugin --profile web add github:Zheqiong/purge-kit
 ```
+
+**方式三：插件市场里贴仓库地址**
+
+```
+https://github.com/Zheqiong/purge-kit
+```
+
+> 市场 / `github:` 两种走 pnpm 的 git 依赖：机器上没有 git、pnpm 太旧、或连不上 github 都会失败
+> （表现为 `退出码 1` 且日志里 `downloaded 0`）。这时用方式一的 tarball，不经过 git。
 
 装完重启引擎；之后随时可以用 `purge_doctor` 体检，或跑 `sh install.sh`（含补丁自检）。
 开发时改代码想立刻生效，用 `dsh plugin --profile web add link:/path/to/purge-kit`。

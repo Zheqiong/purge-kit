@@ -1,6 +1,7 @@
 node_modules/
 *.bak*
 *.tgz
+!dist/*.tgz
 .feedback.jsonl
 learn-state.json
 learned.json
