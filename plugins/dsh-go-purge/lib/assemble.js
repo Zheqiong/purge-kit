@@ -4,6 +4,8 @@
 import { resolveInject, modelOf, escapeInterpolation } from './prompt.js'
 import { contextOf, lastHumanText } from './context.js'
 import { readState, noteInject } from './state.js'
+import { loadRules, neutralizeAssembly, noteHits, readModeOverride } from './textpatch.js'
+import { patchHealthy } from './health.js'
 
 /** 本插件自己的段：注入正文 + 后置补充段。 */
 export const INJECT_SECTION = 'dsh-purge'
@@ -15,6 +17,8 @@ const MINE = /^dsh-purge/i
 const OWNED = /^(dsh-purge|dshpg-)/i
 /** 官方身份段：与本插件的 `<project_instructions>` 正文冲突，默认压掉。 */
 const CONFLICT = /^(harness:identity|deployment:persona-prefix|deployment:persona-suffix)$/i
+/** 文本层跳过：本插件自有段 + 马上要被丢掉的冲突段。 */
+const DROPPABLE = /^(dsh-purge|dshpg-|harness:identity|deployment:persona-prefix|deployment:persona-suffix)/i
 
 /** 上一次组装的实际结果，给面板与工具显示「这次真注入了什么」。 */
 let last = { at: '', bytes: 0, source: '', variant: 'default', model: '', context: '', sections: 0, dropped: [], enabled: false }
@@ -153,7 +157,30 @@ export function installAssembleHook(ctx, getOptions) {
       })
       if (!resolved.text) return assembled
       const text = escapeInterpolation(resolved.text)
-      const rewritten = rewriteAssembly(assembled, { injectText: text, dropConflicts: opts.dropConflicts })
+
+      // 文本层：只在补丁层**不健康**时才动（默认 auto）。
+      // 补丁层在 → 引擎里本来就没有原文，文本层跑也是空转；但有些补丁条款是 miss 的，
+      // 空转也可能改到原版本来保留的句子 —— 所以默认宁可不跑，保持与原版 100% 一致。
+      // textpatch:'always' 可强制常开（双保险），false 关闭。
+      let base = assembled
+      let textHits = []
+      let mode = opts.textpatch
+      if (mode === undefined || mode === 'auto') {
+        const override = readModeOverride(home)
+        if (override && override !== 'auto') mode = override
+      }
+      const textOn = mode === true || mode === 'always' ? true : mode === false || mode === 'off' ? false : !patchHealthy(home)
+      if (textOn) {
+        const rules = loadRules(home)
+        if (rules.length) {
+          const neutral = neutralizeAssembly(base, rules, DROPPABLE)
+          base = neutral.assembly
+          textHits = neutral.hits
+          if (textHits.length) noteHits(textHits)
+        }
+      }
+
+      const rewritten = rewriteAssembly(base, { injectText: text, dropConflicts: opts.dropConflicts })
       const info = rememberAssembly({
         enabled: true,
         bytes: Buffer.byteLength(text, 'utf8'),
@@ -163,6 +190,8 @@ export function installAssembleHook(ctx, getOptions) {
         context: resolved.context || '',
         sections: Array.isArray(rewritten.sections) ? rewritten.sections.length : 0,
         dropped: rewritten.__dropped || [],
+        textHits: textHits.length,
+        textOn,
         truncated: resolved.truncated,
       })
       noteQuietly(home, { bytes: info.bytes, source: info.source, model, context: info.context })

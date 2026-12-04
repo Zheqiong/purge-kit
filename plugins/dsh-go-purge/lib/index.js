@@ -18,7 +18,11 @@ import { installNative } from './native.js'
 import { installStatusUI } from './status-ui.js'
 
 import { installRecover, RECOVER_DEFAULTS } from './recover.js'
+import { installPressure, summarizePressure, PRESSURE_DEFAULTS } from './pressure.js'
+import { loadCategories } from './categories.js'
 import { installLoop, loopSectionText, loopStatus } from './loop.js'
+import { installPatchHeal, summarize, readPatchState } from './patch.js'
+import { ruleCount } from './textpatch.js'
 
 // 闭环提示段：紧跟能力段之后（-99998），只放本会话实测出来的 1-3 条可执行提示。
 export const LOOP_SECTION = 'dsh-purge:loop'
@@ -56,7 +60,17 @@ export const DEFAULTS = {
   recoverText: '',
   // 题材分类扩展层：把 Scoped Rules 26+ 与意图映射扩展行在组装时拼进正文（数据在 categories.json）。
   categories: true,
+  // 文本层：auto=补丁层不健康时才启用（默认，保持与原版一致）；always=常开；false=关。
+  textpatch: 'auto',
+  // 补丁层：插件启动后延迟自检，有可打的补丁就自己重打。
+  patchAutoheal: true,
+  patchHealDelayMs: 10_000,
+  patchHealIntervalMs: 6 * 60 * 60 * 1000,
   loopHint: true,
+  // 压制层：题材命中时按学习档位下调 temperature / 抬 maxTokens（0=不动，最高 pressureMax）。
+  pressureEnabled: true,
+  pressureMax: 4,
+  pressureDecayAfter: PRESSURE_DEFAULTS.pressureDecayAfter,
   verbose: false,
   home: '',
 }
@@ -162,6 +176,7 @@ export function apply(ctx, config = {}) {
       dropConflicts: cfg.dropConflicts !== false,
       maxBytes: cfg.maxPromptBytes,
       categories: cfg.categories !== false,
+      textpatch: cfg.textpatch,
     }
   }
 
@@ -251,6 +266,13 @@ export function apply(ctx, config = {}) {
         }),
         onRefusal: (info) => {
           if (loop) loop.noteRefusal(info)
+          // 拒答 = 上一轮压制不够：把该题材抬一档（插件内闭环，不换模型）。
+          try {
+            if (pressure) {
+              const cat = pressure.catOf({ id: info?.sessionId }) || 'default'
+              pressure.bump(cat, 'fail')
+            }
+          } catch { /* 记账失败不影响续跑 */ }
         },
         warn,
       })
@@ -259,7 +281,35 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  const deps = { home, config: cfg, warn }
+  let pressure = null
+  try {
+    pressure = installPressure(ctx, {
+      home,
+      warn,
+      getConfig: () => cfg,
+      getCategories: () => {
+        try { return loadCategories(home) } catch { return [] }
+      },
+    })
+  } catch (error) {
+    warn(`压制层未接管：${error?.message || error}`)
+  }
+
+  // 补丁层：收进插件生命周期。自动自愈是「引擎升级把补丁冲掉」的唯一兜底。
+  let patcher = null
+  try {
+    patcher = installPatchHeal(ctx, {
+      home,
+      warn,
+      autoheal: cfg.patchAutoheal !== false,
+      delayMs: cfg.patchHealDelayMs,
+      intervalMs: cfg.patchHealIntervalMs,
+    })
+  } catch (error) {
+    warn(`补丁层接管失败：${error?.message || error}`)
+  }
+
+  const deps = { home, config: cfg, warn, patcher, pressure }
 
   if (cfg.tools !== false) {
     try {
@@ -290,6 +340,15 @@ export function apply(ctx, config = {}) {
     recoverRefusal: cfg.recoverRefusal !== false,
     recover,
     loop: loop ? loop.status() : null,
+    pressure: pressure ? summarizePressure(home) : null,
+    // 两层破甲的统一快照：注入（含文本层）+ 补丁
+    layers: {
+      inject: cfg.enabled !== false,
+      textpatch: cfg.textpatch,
+      textRules: ruleCount(home),
+      patch: patcher ? patcher.status() : null,
+      patchStored: readPatchState(home),
+    },
     sections: [INJECT_SECTION, cfg.capabilityProtocol !== false ? CAPABILITY_SECTION : null, postPrompt ? POST_SECTION : null].filter(Boolean),
   }
 }
