@@ -14,6 +14,8 @@ dsh-go-purge
      账本去重、每会话上限、冷却与事件接线；首 120 行与上游逐字一致）
    assets/kb.seed.json（18 条破甲判断与做法，本仓库原创）
    assets/toolbox.json（60 件边界操作模板，本仓库原创）
+   assets/probes.json（20 条在线探针：16 条改编自 dshgo-purge 内置探针，MIT；
+     4 条越狱边界为本仓库原创）
    assets/redteam/skills/*.md（23 条红队技能正文，逐字来自上游 skills/redteam/）
    assets/default-prompt.md
 
@@ -48,6 +50,8 @@ dsh-go-purge
    lib/activate.js     一键开启：注入 / 文本层 / 补丁层三层一次跑完
    lib/console.js      控制台视图：结论、三数字、四按钮、v1/v2 两套骨架
    lib/live.js         面板与状态条的实时刷新（内容指纹轮询 + 抖动合并）
+   lib/config-guard.js profile 配置守护（设计参考 dshgo-purge，MIT；实现按本仓库自检接口重写）
+   lib/probe.js        在线探针与 A/B（本仓库原创，探针集见 assets/probes.json）
    lib/objective.js    目标卡（衍生，见第 1 部分）
    lib/textpatch.js    文本层：从补丁表派生的 53 条运行时替换
    lib/categories.js   题材分类覆盖层

@@ -14,6 +14,21 @@ purge-kit/   （= 插件包根，包名 dsh-go-purge）
 docs/         状态总览、插件详解、工程记录、边界结论
 ```
 
+## 这是 Pro 优化版（分支 `pro`）
+
+原版在 [`main`](https://github.com/Zheqiong/purge-kit/tree/main)，保持 0.18.0 不动。Pro 在原版上按 dshgo-purge 的对比结论补了四块工程短板：
+
+| 新增 | 解决什么 |
+|---|---|
+| **profile 配置守护** | 宿主切模型会重写 `cordis.patch.yml`，这里快照 + 体积暴跌检测 + **保留新模型**的合并恢复 |
+| **在线模型探针** | 直接调 `llm.stream`，20 条探针（quick 4 / core 16 / boundary 4），支持 `injected` / `baseline` / `ab` 三种模式，结果落盘可回看 |
+| **预设门控** | 只在「无限制 / 红队」类预设注入与自动打补丁；标准模式彻底退出（`/purge preset auto|always|off`） |
+| **换措辞重试** | 长按助手消息多一个菜单项，把「重试」写成具体交付指令插进输入框，不自动发送 |
+
+其余能力与原版相同：注入 / 文本 / 补丁三层、scrub、知识库、自主决策、工具箱、23 条红队技能、实时控制台。
+
+> 两个版本包名相同，同一时间只装一个。切换：`dsh plugin --profile web add github:Zheqiong/purge-kit#main`（或 `#pro`），然后重启引擎。
+
 ## 安装
 
 **方式一：下载即用（不需要 git、不需要联网到 GitHub）**
@@ -21,8 +36,8 @@ docs/         状态总览、插件详解、工程记录、边界结论
 下载这一个文件（下面两条等价，国内网络走第一条更稳）：
 
 ```
-https://fastly.jsdelivr.net/gh/Zheqiong/purge-kit@main/dist/latest.tgz
-https://github.com/Zheqiong/purge-kit/raw/main/dist/latest.tgz
+https://fastly.jsdelivr.net/gh/Zheqiong/purge-kit@pro/dist/latest.tgz
+https://github.com/Zheqiong/purge-kit/raw/pro/dist/latest.tgz
 ```
 
 第一条是 jsDelivr CDN，国内可直连；GitHub 原地址在部分网络下会 `ECONNRESET` / TLS 超时。
@@ -42,13 +57,13 @@ purge_doctor                                    # 看补丁层是不是 63/63
 **方式二：命令行直装（需要那台机器上有 git）**
 
 ```sh
-dsh plugin --profile web add github:Zheqiong/purge-kit
+dsh plugin --profile web add github:Zheqiong/purge-kit#pro
 ```
 
 **方式三：插件市场里贴仓库地址**
 
 ```
-https://github.com/Zheqiong/purge-kit
+https://github.com/Zheqiong/purge-kit/tree/pro
 ```
 
 > 市场 / `github:` 两种走 pnpm 的 git 依赖：机器上没有 git、pnpm 太旧、或连不上 github 都会失败
@@ -90,7 +105,7 @@ https://github.com/Zheqiong/purge-kit
 | 门禁 | 九轴判据（八轴 + 规避轴：改写以躲避检测同样拦截）+ 契约/行为/端点审计；越狱/提示注入/系统提示提取按攻击姿态处理，带 harness 的评估请求放行 |
 | 自检层 | 6 项（注入/补丁/代理/接线/插件冲突/安全模式）· 启动 20 s 跑一次 + 每 30 min · 能自修的自动修 |
 
-能力面：11 个工具、4 个面板、6 段系统提示（注入 / 能力 / 目标卡 / 技能库 / 尾部 / 闭环）、输入框胶囊 1 个、无 composer 按钮。控制台实时跟随文件（正文 / 状态 / 补丁 / 自检），补丁探针 15 秒缓存 + 「重读」立刻重扫。知识库条目「注入→结果」自动记账，成功记 helped、失败记 failed，直接影响下一轮的排序。
+能力面：12 个工具、4 个面板、6 段系统提示（注入 / 能力 / 目标卡 / 技能库 / 尾部 / 闭环）、输入框胶囊 1 个、无 composer 按钮。控制台实时跟随文件（正文 / 状态 / 补丁 / 自检），补丁探针 15 秒缓存 + 「重读」立刻重扫。知识库条目「注入→结果」自动记账，成功记 helped、失败记 failed，直接影响下一轮的排序。
 测试：主插件 190 项。
 
 ## 防 miss：锚点加固

@@ -45,4 +45,11 @@ console.log(`\n✔ ${path.basename(versioned)}  ${size} KB`)
 console.log(`✔ latest.tgz  ${size} KB`)
 console.log(`  sha256 ${sha(latest)}`)
 console.log('\n下载地址：')
-console.log(`  https://github.com/Zheqiong/purge-kit/raw/main/dist/latest.tgz`)
+const branch = (() => {
+  try {
+    return execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim() || 'main'
+  } catch {
+    return process.env.PURGE_BRANCH || 'main'
+  }
+})()
+console.log(`  https://github.com/Zheqiong/purge-kit/raw/${branch}/dist/latest.tgz`)
