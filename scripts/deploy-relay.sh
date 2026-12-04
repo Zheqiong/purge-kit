@@ -26,14 +26,18 @@ done
 echo "  库文件保持在 \$DSH_HOME/dsh-purge/（playbook.json / pressure.json）"
 
 if [ "$RESTART" = "1" ]; then
-  PID=$(for p in $(ls /proc | grep -E '^[0-9]+$'); do
+  # 杀掉全部实例：只杀一个会留下抢不到端口的僵尸，它还在但根本不工作
+  PIDS=$(for p in $(ls /proc | grep -E '^[0-9]+$'); do
     c=$(tr '\0' ' ' 2>/dev/null < /proc/$p/cmdline)
-    case "$c" in *purge-relay.mjs*) echo "$p";; esac
-  done | head -1)
-  if [ -n "$PID" ]; then
-    kill "$PID" 2>/dev/null || true
+    case "$c" in
+      *purge-relay.mjs*) case "$c" in *bash*|*sh\ *) ;; *) echo "$p";; esac ;;
+    esac
+  done)
+  if [ -n "$PIDS" ]; then
+    for PID in $PIDS; do kill "$PID" 2>/dev/null || true; done
     sleep 1
-    echo "  ✔ 旧进程 $PID 已停止"
+    for PID in $PIDS; do kill -9 "$PID" 2>/dev/null || true; done
+    echo "  ✔ 旧进程已停止：$(echo $PIDS | tr '\n' ' ')"
   fi
   setsid nohup node "$DEST/purge-relay.mjs" >> /tmp/purge-relay-service.log 2>&1 < /dev/null &
   disown 2>/dev/null || true
