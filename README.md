@@ -14,6 +14,19 @@ purge-kit/   （= 插件包根，包名 dsh-go-purge）
 docs/         状态总览、插件详解、工程记录、边界结论
 ```
 
+## 安装
+
+```sh
+# 插件市场里贴仓库地址（推荐）
+#   https://github.com/Zheqiong/purge-kit
+
+# 或者命令行
+dsh plugin --profile web add github:Zheqiong/purge-kit
+```
+
+装完重启引擎；之后随时可以用 `purge_doctor` 体检，或跑 `sh install.sh`（含补丁自检）。
+开发时改代码想立刻生效，用 `dsh plugin --profile web add link:/path/to/purge-kit`。
+
 ## 现在有什么
 
 | 层 | 状态 |
@@ -36,6 +49,9 @@ docs/         状态总览、插件详解、工程记录、边界结论
 ```sh
 # 看当前状态（五段摘要，--json 给脚本用）
 node cli/purge-check.mjs
+
+# 体检（命令行版，等价于对话里的 purge_doctor）
+npm run doctor
 
 # 体检 + 自修（对话里等价于 purge_doctor {fix:true}）
 node --input-type=module -e "import {runChecks,renderSelfcheck} from './lib/selfcheck.js'; console.log(renderSelfcheck(await runChecks()))"

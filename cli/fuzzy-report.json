@@ -1,7 +1,7 @@
 {
  "summary": {
-  "patchFile": "/root/workspace/purge-kit/plugins/dsh-go-purge/patches/patches.json",
-  "root": "/opt/dsh/node_modules/@deepseek-ai",
+  "patchFile": "patches/patches.json",
+  "root": "<引擎包目录>",
   "edits": 169,
   "strEdits": 167,
   "regexEdits": 2,

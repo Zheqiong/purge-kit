@@ -1,8 +1,10 @@
 node_modules/
 *.bak*
+*.tgz
 .feedback.jsonl
 learn-state.json
 learned.json
 tasks/
 patch-probe.json
 backup-*/
+.DS_Store

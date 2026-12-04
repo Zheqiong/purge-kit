@@ -48,7 +48,7 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 
 ---
 
-## 2. 三层常驻
+## 2. 四层常驻（注入 / 文本 / 补丁 / 自检）
 
 ### 注入层
 
@@ -85,6 +85,25 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 - 状态写 `patch-state.json`：`lastProbeAt` / `before` / `after` / `action` / `restartRequired`
 
 **改的是 `node_modules`，必须重启引擎。** App 更新会重铺引擎包，补丁全丢——插件会自己补回来。
+判据是「还打得动几条」（`applyable`）：锚点还在又没打过的才算待打，所以 partial 里剩下的那一条
+也会被补上，而锚点被引擎改掉的不会每轮空跑。
+
+### 自检层
+
+`lib/selfcheck.js`。上面三层各管一段，坏法却分散在六个地方，以前每次都要人读日志定位；
+现在收成一张表，开机 20 秒跑一次、之后每 30 分钟一次：
+
+| 项 | 判据 | 坏了 |
+|---|---|---|
+| 注入正文 | 文件存在且 >10KB | 报告（会退回包内默认正文） |
+| 补丁层 | 覆盖率 + `applyable` | **自动重打** |
+| 边缘代理 | 47821 端口可连 | **自动拉起 relay-min** |
+| provider 接线 | baseURL 指回本地代理 | **自动接回** |
+| 同名插件 | 还有别的 purge 系包 | 只报警 + 给卸载命令（不擅自删别人的） |
+| 运行模式 | `DSH_APP_SAFE_MODE` | 提示怎么退出安全模式 |
+
+结果落 `$DSH_HOME/dsh-purge/selfcheck.json`，`purge_status` 返回值里也带；对话里用 `purge_doctor`，
+`fix=true` 把前三类能自修的当场修掉。只在「新出现的异常」时打一行日志，不刷屏。
 
 ---
 
@@ -220,8 +239,19 @@ temperature / top_p / max_tokens 只允许经 `tighten()` 修改：前者取 min
 
 ## 4. 安装
 
+三种装法，装出来的都是同一个包（仓库根即插件包）：
+
 ```sh
-# 仓库里直接装（本机开发即生效：profile 里是指向仓库的软链）
+# ① 插件市场：贴仓库地址即可（推荐给用户）
+#    https://github.com/Zheqiong/purge-kit
+
+# ② 命令行从 GitHub 装（等价于市场，profile 里是 github: 快照）
+dsh plugin --profile web add github:Zheqiong/purge-kit
+
+# ③ 本机开发：链到工作区，改代码立刻生效
+dsh plugin --profile web add link:/path/to/purge-kit
+
+# 仓库里直接装（含补丁自检 + bundles 核对）
 sh install.sh
 
 # 预演，不改任何文件
@@ -260,7 +290,7 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | 面板 | `purge-gate` | 最近一次结论、模式与阈值、记录数、纠正样本、最近 5 次 |
 | 面板 | `purge-cats` | 分类条目：编号、id、别名、路由 |
 | 面板 | `purge-variants` | byModel 映射与文件体积 |
-| 动作 | 无 | 0.6.2 起 relay 已移除，provider 直连上游 |
+| 动作 | 无 | 边缘层的 relay-min 由插件保活（60s 探活，掉了自己拉起），provider 的 baseURL 指回本地代理 |
 
 `purge-panel` 的三个按钮：刷新 / 跑探针（同进程自检 + 按需自愈）/ 文本层模式（循环 `auto → always → off`）。
 
@@ -278,6 +308,7 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | `purge_patch_apply` | `auto`（默认）/ `apply` / `probe` / `restore` |
 | `purge_judge` | 判一条请求的八轴，返回是否需要转写 |
 | `purge_deliver` | 跑完整门禁链，出派工单与统一结论 |
+| `purge_doctor` | 体检 6 项（注入/补丁/代理/接线/同名插件/安全模式）；`fix=true` 把能自修的修掉 |
 
 另有一个命令 `/purge`，等价于 `purge_prompt` / `purge_status` 的快捷入口。
 

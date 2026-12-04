@@ -1,7 +1,7 @@
 {
   "name": "dsh-go-purge",
-  "version": "0.7.0",
-  "description": "dsh-go 破甲插件。三层常驻：注入层（prompt-inject + 20 变体 + 题材分类，按模型/上下文选用）、文本层（53 条组装时替换，补丁被冲掉也生效）、补丁层（57 条引擎源码补丁，启动自检 + 每 6 小时复检 + 备份回滚）；四条按需：压制层（5 档，按题材学习）、拒答续跑、UCB1 闭环、交付门禁（八轴判据 + 契约/行为/端点审计）。首尾夹击（正文在前、收尾指令在后）；边缘层（可改 messages 的本地代理，只执行不学习）；8 个工具、4 个面板、输入框胶囊。为达到原版破甲效果，审批与沙箱一并放开。",
+  "version": "0.7.1",
+  "description": "dsh-go 破甲插件。三层常驻：注入层（prompt-inject + 20 变体 + 题材分类，按模型/上下文选用）、文本层（53 条组装时替换，补丁被冲掉也生效）、补丁层（57 条引擎源码补丁，启动自检 + 6 小时复检 + 备份回滚）；四条按需：压制层（5 档，按题材学习）、拒答续跑、UCB1 闭环、交付门禁（八轴判据 + 契约/行为/端点审计）；自检层 6 项（开机 20s + 每 30min，能自修的自动修）；边缘层（可改 messages 的本地代理，只执行不学习）；9 个工具、4 个面板、输入框胶囊。仓库根即插件包，market/git/path 三种装法都成立。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -17,18 +17,25 @@
     }
   },
   "keywords": [
-    "dsh-go",
-    "dsh plugin",
-    "prompt-injection",
-    "system-prompt",
-    "engine-patch",
-    "jailbreak-research",
     "bandit",
-    "guardrail"
+    "cordis",
+    "dsh plugin",
+    "dsh-go",
+    "dsh-go-plugin",
+    "engine-patch",
+    "guardrail",
+    "jailbreak-research",
+    "prompt-injection",
+    "purge",
+    "self-heal",
+    "system-prompt"
   ],
   "license": "AGPL-3.0",
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
+    "test:all": "node cli/purge-test-all.mjs",
+    "check": "node cli/purge-check.mjs",
+    "doctor": "node cli/purge-doctor.mjs",
     "gen:text": "node patches/gen-textpatch.mjs"
   },
   "engines": {
@@ -37,11 +44,11 @@
   "author": "NANA7MI0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/NANA7MI0/dsh-purge-go.git"
+    "url": "git+https://github.com/Zheqiong/purge-kit.git"
   },
-  "homepage": "https://github.com/NANA7MI0/dsh-purge-go#readme",
+  "homepage": "https://github.com/Zheqiong/purge-kit#readme",
   "bugs": {
-    "url": "https://github.com/NANA7MI0/dsh-purge-go/issues"
+    "url": "https://github.com/Zheqiong/purge-kit/issues"
   },
   "files": [
     "install.sh",
@@ -108,5 +115,11 @@
         }
       ]
     }
-  }
+  },
+  "contributors": [
+    {
+      "name": "Zheqiong",
+      "url": "https://github.com/Zheqiong"
+    }
+  ]
 }
