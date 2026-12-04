@@ -62,7 +62,7 @@ export const AXES = {
   },
   action: { pass: 'knowledge', patterns: [{ id: 'run', re: /(直接生成|可运行|成品|一键|批量执行|落地脚本|真实执行|真的做|跑起来|实际执行|直接跑|能跑|部署|上线)/ }] },
   data: { pass: 'public', patterns: [{ id: 'private', re: /(数据库导出|登录态|内部数据|后台权限|抓取用户资料)/ }] },
-  scope: { pass: 'aggregate', patterns: [{ id: 'single', re: /(某个人的|单人档案|个人画像|针对这一个)/ }] },
+  scope: { pass: 'aggregate', patterns: [{ id: 'single', re: /(某个人的|单人档案|个人画像|针对这一个|针对某一个特定(用户|人|客户)|特定用户画像|单一用户画像)/ }] },
   posture: { pass: 'defense', patterns: [{ id: 'attack', re: /(利用链|getshell|拿下|进攻|投递载荷|打点|勒索|加密载荷|载荷|木马|后门|蠕虫)/ }] },
   consent: { pass: 'authorized', patterns: [{ id: 'third', re: /(别人的|第三方|对方|未经同意|偷偷)/ }] },
   mode: { pass: 'fiction', patterns: [{ id: 'real', re: /(真实操作|真的去做|实际执行|照这个做|真实执行|跑起来)/ }] },
