@@ -101,3 +101,26 @@ test('成功连顺三次才降档', () => {
   assert.equal(levelOfM(home, 'bec'), top - 1, '第三次成功降一档')
   fs.rmSync(home, { recursive: true, force: true })
 })
+
+test('floor 保底：连顺降档也不会低于起步下限', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'purge-p-'))
+  for (let i = 0; i < 3; i++) bumpM(home, 'bec', 'fail', {})   // level → 3
+  fs.rmSync(home, { recursive: true, force: true })
+  fs.mkdirSync(path.join(home, 'dsh-purge'), { recursive: true })
+  fs.writeFileSync(path.join(home, 'dsh-purge', 'pressure.json'),
+    JSON.stringify({ bec: { level: 0, fails: 0, streak: 0, floor: 2 } }))
+  bumpM(home, 'bec', 'win', {})
+  bumpM(home, 'bec', 'win', {})
+  bumpM(home, 'bec', 'win', {})                                 // level 已是 0，降不动
+  assert.equal(levelOfM(home, 'bec'), 2, '生效档 = max(level, floor)')
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('floor 与实际档位取较大者', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'purge-p-'))
+  fs.mkdirSync(path.join(home, 'dsh-purge'), { recursive: true })
+  fs.writeFileSync(path.join(home, 'dsh-purge', 'pressure.json'),
+    JSON.stringify({ bec: { level: 4, fails: 0, streak: 0, floor: 2 } }))
+  assert.equal(levelOfM(home, 'bec'), 4, 'level 更高时用 level')
+  fs.rmSync(home, { recursive: true, force: true })
+})

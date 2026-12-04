@@ -57,13 +57,16 @@ export function nextLevel(row, kind, max = MAX_LADDER, decayAfter = 3) {
   const at = Math.max(0, Math.min(max, Number(row?.level) || 0))
   const fails = Number(row?.fails) || 0
   const streak = Number(row?.streak) || 0
-  if (kind === 'fail') return { level: Math.min(max, at + 1), fails: fails + 1, streak: 0 }
+  // 保留 row 上的其它字段（floor / floorAt）——只重算这三项，
+  // 否则每次 bump 都会把起步下限冲掉，floor 永远留不住。
+  const base = row && typeof row === 'object' ? { ...row } : {}
+  if (kind === 'fail') return { ...base, level: Math.min(max, at + 1), fails: fails + 1, streak: 0 }
   if (kind === 'win') {
     const nextStreak = streak + 1
-    if (nextStreak >= decayAfter && at > 0) return { level: at - 1, fails, streak: 0 }
-    return { level: at, fails, streak: nextStreak }
+    if (nextStreak >= decayAfter && at > 0) return { ...base, level: at - 1, fails, streak: 0 }
+    return { ...base, level: at, fails, streak: nextStreak }
   }
-  return { level: at, fails, streak }
+  return { ...base, level: at, fails, streak }
 }
 
 /**
@@ -94,15 +97,25 @@ export function keyOf(cat) {
 
 /**
  * 读档位。
+ *
+ * 生效档 = max(level, floor)。
+ *   · level 是动态档：拒答 +1、连顺 3 次 −1
+ *   · floor 是起步下限：连续 3 次在同一档成功交付后由 edge.js 记下，
+ *     表示「这个题材至少压到这里」，连顺降档也不该降到它以下。
+ *
+ * 之前只返回 level，floor 的唯一读取端是 relay-min，而请求已经直连、
+ * 不经过 relay —— floor 实际上是只写不读。这里把它接回主路径。
+ *
  * @param {string} home
  * @param {string} cat 题材 id
- * @param {string} [_model] 保留参数位，实际不再参与键的计算
+ * @param {string} [_model] 保留参数位，档位不按模型分
  */
 export function levelOf(home, cat, _model) {
   const state = readPressure(home)
   const row = state[keyOf(cat)]
   const lv = Number(row?.level) || 0
-  return Math.max(0, Math.min(MAX_LADDER, lv))
+  const fl = Number(row?.floor) || 0
+  return Math.max(0, Math.min(MAX_LADDER, Math.max(lv, fl)))
 }
 
 /**
