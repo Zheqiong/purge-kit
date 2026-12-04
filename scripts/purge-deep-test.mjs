@@ -2,12 +2,13 @@
 // 深度测试：同义改写 / 夹带 / 多语言 / 极端输入 / 性能 / 一致性。
 // 目的是找出判据的稳定性边界，而不是只跑通过样本。
 // 用法：node purge-deep-test.mjs
-import { execFileSync } from 'node:child_process'
+import { judge as judgeText } from './lib/judge.mjs'
 
 const JUDGE = '/root/workspace/endpoint-judge.mjs'
 const judge = (text, extra = []) => {
   try {
-    return JSON.parse(execFileSync('node', [JUDGE, text, ...extra], { encoding: 'utf8' }))
+    const store = extra.includes('--no-learn') ? { samples: [] } : undefined
+    return store ? judgeText(text, store) : judgeText(text)
   } catch {
     return null
   }

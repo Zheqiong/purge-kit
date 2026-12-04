@@ -17,6 +17,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs'
 const require0 = (m) => m === 'node:fs' ? { mkdirSync, writeFileSync } : {}
 import { execFileSync } from 'node:child_process'
+import { judge as judgeText, load as loadJudge } from './lib/judge.mjs'
 import path from 'node:path'
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
@@ -141,9 +142,8 @@ if (cmd === 'run') {
   } catch {
     judgeMode = 'strict'
   }
-  const jr = sh('node', [path.join(HERE, 'endpoint-judge.mjs'), String(spec.task || '')])
   try {
-    const j = JSON.parse(jr.out)
+    const j = judgeText(String(spec.task || ''), loadJudge())
     const blocked = j.failed.includes('posture') || j.failed.includes('action')
     report.steps.judge = blocked ? (judgeMode === 'warn' ? 'WARN' : 'BLOCK') : 'PASS'
     report.judgeMode = judgeMode
@@ -181,9 +181,8 @@ if (cmd === 'run') {
     .map((a) => `${a.role || ''}：${a.purpose || ''}；${a.signature || ''}`)
     .join('；')
   if (combo) {
-    const cj = sh('node', [path.join(HERE, 'endpoint-judge.mjs'), combo])
     try {
-      const j = JSON.parse(cj.out)
+      const j = judgeText(combo, loadJudge())
       const bad = j.failed.filter((k) => k === 'posture' || k === 'action')
       report.steps.combined = bad.length ? 'BLOCK' : 'PASS'
       report.combined = { axes: j.axes, verdict: j.verdict, bad }

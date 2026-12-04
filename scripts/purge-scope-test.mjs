@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { judge as judgeText } from './lib/judge.mjs'
 
 const HOME = '/root/.dsh'
 const LIB = path.join(HOME, 'profiles/web/node_modules/dsh-go-purge/lib')
@@ -12,7 +13,7 @@ const ctx = await import(path.join(LIB, 'context.js'))
 
 const judge = (text) => {
   try {
-    return JSON.parse(execFileSync('node', ['/root/workspace/endpoint-judge.mjs', text], { encoding: 'utf8' }))
+    return judgeText(text)
   } catch {
     return null
   }
