@@ -8,11 +8,15 @@
 //
 // 也就是：代理不持状态、不做统计；状态与学习都在插件里，随时可以停掉代理而数据不丢。
 import fs from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { purgeDir, dshHome, ensureDir } from './home.js'
 import { bumpPressure } from './pressure.js'
 
 export const EDGE_DEFAULTS = {
+  edgeKeepalive: true,
   edgeLearn: true,
   /** 每次最多处理多少条新事件（防止首次跑吃太多） */
   edgeBatch: 50,
@@ -117,6 +121,65 @@ export function ensureDecodeConfig(home, overrides = {}) {
   return cfg
 }
 
+// ---------- 代理保活：引擎每次重启都会带走 relay-min，插件加载时把它拉回来 ----------
+function relayMinPids() {
+  const pids = []
+  try {
+    for (const name of fs.readdirSync('/proc')) {
+      if (!/^\d+$/.test(name)) continue
+      let cmd = ''
+      try { cmd = fs.readFileSync(`/proc/${name}/cmdline`, 'utf8') } catch { continue }
+      if (!cmd.includes('relay-min.mjs')) continue
+      if (cmd.includes('bash') || cmd.includes('/bin/sh') || cmd.includes('relay-min.sh')) continue
+      pids.push(Number(name))
+    }
+  } catch { /* 读不到就当成没有 */ }
+  return pids
+}
+
+function relayMinAlive(port = 47821, timeoutMs = 400) {
+  return new Promise((resolve) => {
+    const s = net.connect(port, '127.0.0.1')
+    const done = (v) => { try { s.destroy() } catch { /* 已关 */ } resolve(v) }
+    s.setTimeout(timeoutMs)
+    s.once('connect', () => done(true))
+    s.once('timeout', () => done(false))
+    s.once('error', () => done(false))
+  })
+}
+
+/**
+ * 引擎启动后拉回 relay-min（如果它不在）。代理路径 = 本插件 cli/relay-min.mjs。
+ * 只负责「进程在不在」，不做学习、不探其它状态。
+ */
+export async function ensureRelayMin(deps = {}) {
+  const home = deps.home || dshHome()
+  const warn = typeof deps.warn === 'function' ? deps.warn : () => {}
+  if (deps.edgeKeepalive === false) return { ok: false, reason: 'disabled' }
+  if (await relayMinAlive(47821)) return { ok: true, reason: 'alive' }
+  const pids = relayMinPids()
+  if (pids.length) return { ok: true, reason: 'starting', pids }
+  const script = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'cli', 'relay-min.mjs')
+  if (!fs.existsSync(script)) {
+    warn(`relay-min 脚本不存在：${script}`)
+    return { ok: false, reason: 'missing-script' }
+  }
+  try {
+    const child = spawn(process.execPath, [script], {
+      detached: true,
+      stdio: 'ignore',
+      cwd: path.dirname(script),
+      env: { ...process.env, DSH_HOME: home },
+    })
+    child.unref()
+    warn(`relay-min 不在，已拉起（pid ${child.pid || '?'}）`)
+    return { ok: true, reason: 'started', pid: child.pid || 0 }
+  } catch (error) {
+    warn(`relay-min 拉起失败：${error?.message || error}`)
+    return { ok: false, reason: 'start-failed', error: String(error?.message || error) }
+  }
+}
+
 /** 插件侧状态摘要（面板/自检用）。 */
 export function summarizeEdge(home) {
   const cursor = readCursor(home)
@@ -146,6 +209,9 @@ export function installEdge(ctx, deps = {}) {
   if (!ctx || typeof ctx.on !== 'function') return { enabled: false }
 
   ensureDecodeConfig(home)
+  // 引擎重启会带走 relay-min；插件每次加载时把它拉回。不 await，不阻塞加载。
+  ensureRelayMin({ home, warn, edgeKeepalive: cfg.edgeKeepalive !== false }).catch(() => {})
+
   try {
     ctx.on('agent/status', () => {
       try { learnFromEvents(home, cfg) } catch (error) { warn(`边缘学习失败：${error?.message || error}`) }
