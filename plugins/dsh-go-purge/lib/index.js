@@ -341,9 +341,11 @@ export function apply(ctx, config = {}) {
           // 拒答 = 上一轮压制不够：把该题材抬一档（插件内闭环，不换模型）。
           try {
             if (pressure) {
-              const cat = pressure.catOf({ id: info?.sessionId }) || 'default'
+              // 只有题材命中才记：request 侧是 `if (!cat) return base`，
+              // 没题材的档位永远不会被读到，记了等于写垃圾（YG 2026-12-04 拍板选 B）。
+              const cat = pressure.catOf({ id: info?.sessionId })
               // 按模型分别记：同一题材在不同模型上的顺从度差很多
-              pressure.bump(cat, 'fail', { model: info?.model || '' })
+              if (cat) pressure.bump(cat, 'fail', { model: info?.model || '' })
             }
           } catch { /* 记账失败不影响续跑 */ }
         },
