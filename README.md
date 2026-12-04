@@ -1,11 +1,16 @@
 # purge-kit
 
-dsh-go 的破甲工程：一个插件 + 一组独立脚本。仓库是唯一源，运行位只放同步副本。
+dsh-go 的破甲工程。只有一个插件，命令行工具收在插件内的 `cli/`；仓库是唯一源，运行位只放同步副本。
 
 ```
-plugins/dsh-go-purge/   破甲插件（注入 / 文本层 / 补丁层 / 压制 / 闭环 / 门禁）
-plugins/dsh-go-purge/cli/   自检、门禁 CLI、测试套件、数据维护（随插件走）
-docs/                   状态总览、插件详解、工程记录、边界结论
+plugins/dsh-go-purge/
+  lib/        运行时模块（注入 / 文本层 / 补丁层 / 压制 / 闭环 / 门禁 / 界面）
+  lib/gate/   门禁核心
+  cli/        自检、门禁 CLI、测试套件、数据维护（不加载进引擎）
+  patches/    57 条引擎补丁 + 53 条文本规则
+  assets/     默认注入正文 + 内置分类
+  test/       82 项单测
+docs/         状态总览、插件详解、工程记录、边界结论
 ```
 
 ## 现在有什么
@@ -27,7 +32,7 @@ docs/                   状态总览、插件详解、工程记录、边界结�
 ## 常用命令
 
 ```sh
-# 看当前状态（六段摘要，--json 给脚本用）
+# 看当前状态（五段摘要，--json 给脚本用）
 node plugins/dsh-go-purge/cli/purge-check.mjs
 
 # 安装/更新插件（dsh plugin add + 补丁自检）
@@ -36,11 +41,12 @@ sh plugins/dsh-go-purge/install.sh
 # 改完插件要重启引擎
 node plugins/dsh-go-purge/cli/engine-restart.mjs --delay 5
 
-# 插件单测
+# 插件单测 82 项
 node --test "plugins/dsh-go-purge/test/*.test.js"
-```
 
-## 目录说明
+# 全部套件 206 项（判据/深度/强力/机制/闭环/交付层）
+node plugins/dsh-go-purge/cli/purge-test-all.mjs
+```
 
 ## 许可
 
