@@ -24,6 +24,7 @@ import { BOOK_DEFAULTS } from './book.mjs'
 import { loadCategories } from './categories.js'
 import { installLoop, loopSectionText } from './loop.js'
 import { installPatchHeal, readPatchState } from './patch.js'
+import { installDecode, DECODE_DEFAULTS } from './decode.js'
 import { ruleCount } from './textpatch.js'
 
 // 闭环提示段：紧跟能力段之后（-99998），只放本会话实测出来的 1-3 条可执行提示。
@@ -73,6 +74,9 @@ export const DEFAULTS = {
   pressureEnabled: true,
   pressureMax: 4,
   pressureDecayAfter: PRESSURE_DEFAULTS.pressureDecayAfter,
+  // 解码层保底：所有请求的 max_tokens 不低于此值（relay 删除后从插件补回）。
+  decodeEnabled: true,
+  decodeFloor: DECODE_DEFAULTS.decodeFloor,
   // 工作流复用：成功交付的骨架固化成模板，下次同类任务直接复用。
   playbookEnabled: true,
   playbookSimThreshold: BOOK_DEFAULTS.simThreshold,
@@ -267,6 +271,13 @@ export function apply(ctx, config = {}) {
 
   let recover = null
   // 先声明：recover 的回调在拒答时要用到压制的记账接口，install 在它之后。
+  // 解码保底：与压制层各管一段（保底对所有请求，压制只对命中题材）
+  try {
+    installDecode(ctx, { warn, getConfig: () => cfg })
+  } catch (error) {
+    warn(`解码层未接管：${error?.message || error}`)
+  }
+
   let pressure = null
   if (cfg.recoverRefusal !== false) {
     try {

@@ -60,6 +60,16 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 
 ## 2. 四条按需
 
+### 解码保底 `lib/decode.js`
+
+所有请求的 `maxTokens` 不低于 `decodeFloor`（默认 4096），防止长交付被截断当成「拒绝」。
+与压制层各管一段：保底对所有请求生效，压制只在题材命中时收紧。两者都经 `params.tighten`，互不覆盖。
+
+### 工作流复用真正生效
+
+命中模板（指纹 ≥0.5）时，把上次成功交付的分节顺序作为一段提示追加进注入正文（≤320 字）。
+以前这一步由 relay 改 messages 完成，relay 删除后在 `assemble` 里补齐——否则模板只写不读。
+
 ### 采样参数的唯一写入口 `lib/params.js`
 
 temperature / top_p / max_tokens 只允许经 `tighten()` 修改：前者取 min（上限），max_tokens 取 max（下限）。
@@ -183,7 +193,7 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 
 ## 6. 配置
 
-插件配置对象（`DEFAULTS`，31 项），profile 里按需覆盖：
+插件配置对象（`DEFAULTS`，33 项），profile 里按需覆盖：
 
 | 键 | 默认 | 作用 |
 |---|---|---|
@@ -213,6 +223,8 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | `playbookSimThreshold` | `0.5` | 指纹相似阈值 |
 | `playbookMinScore` | `0.65` | 可交付分阈值 |
 | `playbookMaxEntries` | `64` | 库上限 |
+| `decodeEnabled` | `true` | 解码保底开关 |
+| `decodeFloor` | `4096` | 所有请求的 maxTokens 下限 |
 | `verbose` | `false` | 打日志 |
 | `home` | `''` | 覆盖 `$DSH_HOME` |
 
@@ -294,11 +306,11 @@ node patches/purge-patch.mjs probe
 ## 11. 目录
 
 ```
-lib/                23 个模块（注入/文本/补丁/params/压制/闭环/门禁/界面）
+lib/                24 个模块（注入/文本/补丁/params/decode/压制/闭环/门禁/界面）
 lib/gate/           6 个门禁模块
 patches/            patches.json(57) + textpatch.json(53) + core.mjs + purge-patch.mjs(CLI) + gen-textpatch.mjs
 assets/             default-prompt.md(25240 B) + categories.json(4 条内置)
-test/               12 组 76 项单测（装配冒烟 / schema / params / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
+test/               13 组 82 项单测（装配冒烟 / schema / params / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
 install.sh          装插件 + 补丁自检
 cordis.patch.yml    把插件插进宿主列表
 package.json        清单 + dshGo 界面声明

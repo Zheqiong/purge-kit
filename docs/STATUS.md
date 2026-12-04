@@ -8,6 +8,7 @@
 |---|---|---|
 | 注入层 | `lib/assemble.js` + `lib/prompt.js` | 正文 14473 B，20 变体（9 种内容），byModel 20 映射 / byModelContext 4 映射 |
 | 分类层 | `lib/categories.js` + `categories.json` | 11 条（内置 4 + 覆盖层 8，按 id 合并），组装时按标记块重算 |
+| 解码保底 | `lib/decode.js` | 所有请求 maxTokens ≥ 4096；与压制层共用 `tighten` |
 | 文本层 | `lib/textpatch.js` + `patches/textpatch.json` | 53 条规则，`auto` 模式；补丁健康时不介入 |
 | 补丁层 | `lib/patch.js` + `patches/lib/core.mjs` | 57/57 applied，启动 10 s 自检 + 6 h 复检 |
 | 压制层 | `lib/pressure.js` + `lib/params.js` | 5 档（L0–L4），按题材学习，落 `pressure.json`；采样参数只经 `tighten()` 收缩 |
@@ -39,7 +40,7 @@ spec → 判据 → 干净度 → 分级拆解 → 组合语义 → 契约字段
 ## 自检
 
 ```sh
-# 插件单测（76 项）
+# 插件单测（82 项）
 node --test "plugins/dsh-go-purge/test/*.test.js"
 
 # 补丁分布

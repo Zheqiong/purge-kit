@@ -5,6 +5,7 @@ import { resolveInject, modelOf, escapeInterpolation } from './prompt.js'
 import { contextOf, lastHumanText } from './context.js'
 import { readState, noteInject } from './state.js'
 import { loadRules, neutralizeAssembly, noteHits, isActive } from './textpatch.js'
+import { readBook, playbookHint, BOOK_DEFAULTS } from './book.mjs'
 
 /** 本插件自己的段：注入正文 + 后置补充段。 */
 export const INJECT_SECTION = 'dsh-purge'
@@ -160,7 +161,22 @@ export function installAssembleHook(ctx, getOptions) {
         categories: opts.categories !== false,
       })
       if (!resolved.text) return assembled
-      const text = escapeInterpolation(resolved.text)
+      let text = escapeInterpolation(resolved.text)
+
+      // 工作流复用：同类任务上次成功过，就把那次的分节顺序贴进注入正文。
+      // 以前这一步是 relay 干的（它直接改 messages）；relay 删掉后必须在这里补，否则模板只学不用。
+      try {
+        if (opts.playbook !== false) {
+          const human = lastHumanText(context?.session || context?.agent?.session || assembled?.session)
+          if (human) {
+            const cat = contextOf(home, human)
+            const hint = playbookHint(readBook(home), cat, human, BOOK_DEFAULTS)
+            if (hint) text = `${text}\n\n${hint}`
+          }
+        }
+      } catch {
+        /* 模板读不动就当没有，绝不阻断注入 */
+      }
 
       // 文本层：只在补丁层**不健康**时才动（默认 auto）。
       // 补丁层在 → 引擎里本来就没有原文，文本层跑也是空转；但有些补丁条款是 miss 的，

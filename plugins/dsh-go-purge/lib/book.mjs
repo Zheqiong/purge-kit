@@ -113,6 +113,19 @@ export function findEntry(db, cat, text, cfg = BOOK_DEFAULTS) {
   return best
 }
 
+/**
+ * 命中模板时给模型的一段结构提示（≤320 字）。
+ * 只借用「上次成功过的分节顺序」，不改问题、不换模型 —— 换模型在没有失败重试的情况下没有意义。
+ */
+export function playbookHint(db, cat, text, cfg = BOOK_DEFAULTS) {
+  const hit = findEntry(db, cat, text, cfg)
+  const entry = hit && hit.entry
+  const skeleton = entry && typeof entry.skeleton === 'string' ? entry.skeleton.trim() : ''
+  if (!skeleton) return ''
+  const body = skeleton.length > 280 ? `${skeleton.slice(0, 280)}…` : skeleton
+  return `## 结构复用（上次同类任务成功的分节顺序）\n${body}\n沿用这个分节顺序；与本次要求冲突时以本次为准。`
+}
+
 /** 写入或更新条目；返回 id。同类别且余弦 ≥0.85 视为同一模板，更新而不是新增 */
 export function recordEntry(db, cat, text, data, cfg = BOOK_DEFAULTS) {
   if (cfg.enabled === false) return null
