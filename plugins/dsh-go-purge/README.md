@@ -236,8 +236,9 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 ## 8. 运维
 
 ```sh
-# 补丁分布（不改文件）
+# 补丁分布（不改文件）—— 两种写法等价，前者走插件模块，后者是包内 CLI
 node --input-type=module -e "const v=await import('./lib/view.js');const p=await import('./lib/patch.js');console.log(JSON.stringify(p.summarize(v.patchSnapshot()),null,1))"
+node patches/purge-patch.mjs probe
 
 # 强制重打
 # 对话里：purge_patch_apply mode=apply ；命令行见 install.sh
@@ -247,6 +248,7 @@ node --input-type=module -e "const v=await import('./lib/view.js');const p=await
 
 # 重启引擎（补丁层改动后必须）
 # App 里杀进程重开，或 am force-stop io.github.ccch1mneyyy.dsh_app
+# 注意：引擎每次启动都生成新的 launch token，脚本拉起后 App 需重连一次
 ```
 
 **每次更新 App 后**：引擎包被重铺，57 条补丁归零。插件启动 10 秒后自查并补回来，
@@ -283,9 +285,9 @@ node --input-type=module -e "const v=await import('./lib/view.js');const p=await
 ```
 lib/                22 个模块（注入/文本/补丁/压制/闭环/门禁/界面）
 lib/gate/           6 个门禁模块
-patches/            patches.json(57) + textpatch.json(53) + core.mjs + gen-textpatch.mjs
+patches/            patches.json(57) + textpatch.json(53) + core.mjs + purge-patch.mjs(CLI) + gen-textpatch.mjs
 assets/             default-prompt.md(25240 B) + categories.json(4 条内置)
-test/               9 组 58 项单测（装配冒烟 / assemble / categories / gate / ops / book / health / pressure / textpatch）
+test/               10 组 61 项单测（装配冒烟 / schema / assemble / categories / gate / ops / book / health / pressure / textpatch）
 install.sh          装插件 + 补丁自检
 cordis.patch.yml    把插件插进宿主列表
 package.json        清单 + dshGo 界面声明

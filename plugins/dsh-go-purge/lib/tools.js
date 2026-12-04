@@ -101,7 +101,8 @@ const STATUS_SCHEMA = {
       },
     },
     // 闭环状态本来就在返回里，但 schema 一直没声明；严格校验的宿主会整条拒掉。
-    loop: { type: ['object', 'null'], additionalProperties: true },
+    // 引擎的 schema 校验只接受单一 type 字符串，写 ['object','null'] 会让整个工具注册失败
+    loop: { type: 'object', additionalProperties: true },
     patches: {
       type: 'object',
       additionalProperties: false,
@@ -112,6 +113,8 @@ const STATUS_SCHEMA = {
         tally: { type: 'object', additionalProperties: true },
         error: { type: 'string' },
         applicable: { type: 'number' },
+        applied: { type: 'number' },
+        hit: { type: 'number' },
         pending: {
           type: 'array',
           items: {
@@ -556,7 +559,7 @@ export function registerTools(ctx, deps) {
             return { enabled: false, lastAction: '', lastApplyAt: '', restartRequired: false }
           }
         })(),
-        loop: (() => { try { return loopStatus(home) } catch { return null } })(),
+        loop: (() => { try { return loopStatus(home) || {} } catch { return {} } })(),
         // 现成的一段话：模型拿到结构化 JSON 时常常只念数字、不解释原因，
         // 这里把「哪条、什么状态、为什么」直接写成文本，让它有东西可抄。
         summary: pendingSummary(patches),

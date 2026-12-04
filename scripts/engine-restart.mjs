@@ -7,7 +7,7 @@
  *   4. 没人拉就用原命令行 detached 启动（日志 /tmp/dsh-engine.log），再轮询 20s
  * 用法：node engine-restart.mjs [--delay 3]
  */
-import { readdirSync, readFileSync, openSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync, openSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 
 const delay = (() => { const i = process.argv.indexOf('--delay'); return i > 0 ? Number(process.argv[i + 1]) || 0 : 0 })()
@@ -32,6 +32,23 @@ async function alive() {
   finally { clearTimeout(t) }
 }
 
+/**
+ * 引擎每次启动都会生成新的 launch token（dsh-client-connection 的 processLaunchToken）。
+ * App 只认自己 spawn 的那次 token，所以脚本手动拉起时它必然显示「未连接」。
+ * 这里把本次 URL 落盘，方便直接用浏览器打开或核对。
+ */
+function printWebUrl() {
+  try {
+    const log = readFileSync('/tmp/dsh-engine.log', 'utf8').split('\n').reverse()
+    const line = log.find((l) => l.includes('dsh web: http://'))
+    if (!line) return
+    const url = line.slice(line.indexOf('dsh web: ') + 'dsh web: '.length).trim()
+    writeFileSync('/tmp/dsh-web-url.txt', url + '\n')
+    console.log('本次地址：' + url)
+    console.log('提示：token 每次都变，App 需重新连接一次；或直接用上面的 URL 打开。')
+  } catch { /* 读不到日志就算了 */ }
+}
+
 async function waitUp(ms) {
   const end = Date.now() + ms
   while (Date.now() < end) { if (await alive()) return true; await sleep(700) }
@@ -50,12 +67,20 @@ try { process.kill(eng.pid, 0); still = true } catch { still = false }
 if (still) { try { process.kill(eng.pid, 'SIGKILL'); console.log('SIGKILL') } catch {} }
 await sleep(1500)
 
-if (await waitUp(20000)) { console.log('引擎已由 App 重新拉起'); process.exit(0) }
+if (await waitUp(20000)) {
+  console.log('引擎已由 App 重新拉起')
+  printWebUrl()
+  process.exit(0)
+}
 
 const out = openSync('/tmp/dsh-engine.log', 'a')
 const [cmd, ...args] = eng.argv
 const child = spawn(cmd, args, { detached: true, stdio: ['ignore', out, out], cwd: '/root/workspace' })
 child.unref()
 console.log(`手动拉起 pid=${child.pid}`)
-if (await waitUp(25000)) { console.log('引擎就绪'); process.exit(0) }
+if (await waitUp(25000)) {
+  console.log('引擎就绪')
+  printWebUrl()
+  process.exit(0)
+}
 console.log('引擎未就绪，看 /tmp/dsh-engine.log'); process.exit(2)

@@ -39,7 +39,7 @@ spec → 判据 → 干净度 → 分级拆解 → 组合语义 → 契约字段
 ## 自检
 
 ```sh
-# 插件单测（58 项）
+# 插件单测（61 项）
 node --test "plugins/dsh-go-purge/test/*.test.js"
 
 # 补丁分布
