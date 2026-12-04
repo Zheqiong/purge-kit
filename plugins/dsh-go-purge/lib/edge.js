@@ -19,6 +19,8 @@ import { readState, writeState } from './store.js'
 export const EDGE_DEFAULTS = {
   edgeWire: true,
   edgeKeepalive: true,
+  /** 保活探测间隔；代理掉了最多这么久之后自己回来 */
+  edgeKeepaliveMs: 60_000,
   edgeLearn: true,
   /** 每次最多处理多少条新事件（防止首次跑吃太多） */
   edgeBatch: 50,
@@ -224,6 +226,44 @@ export async function ensureRelayMin(deps = {}) {
   }
 }
 
+/**
+ * 常驻保活：引擎活着的时候，relay-min 掉线要能自己回来。
+ *
+ * 只靠加载时那一次 ensureRelayMin 不够 —— 代理被系统回收、被用户误杀、
+ * OOM 之后，provider 的 baseURL 还指着 127.0.0.1:47821，下一个请求直接失败
+ * （表现就是「模型突然不回」）。这里按固定间隔探端口，掉了就重新拉起。
+ *
+ * 只在状态变化时打日志，避免每 60 秒刷一行。
+ * @returns {() => void} 停止函数
+ */
+export function installRelayKeepalive(deps = {}) {
+  const home = deps.home || dshHome()
+  const warn = typeof deps.warn === 'function' ? deps.warn : () => {}
+  const intervalMs = Number(deps.keepaliveMs) > 0 ? Number(deps.keepaliveMs) : 60_000
+  if (deps.edgeKeepalive === false) return () => {}
+  let last = ''
+  let stopped = false
+  const tick = async () => {
+    if (stopped) return
+    try {
+      const r = await ensureRelayMin({ home, warn, edgeKeepalive: true })
+      const key = r.ok ? r.reason : `fail:${r.reason}`
+      // 只在「从好到坏」「从坏到好」时说话
+      const bad = !r.ok
+      if (key !== last && (bad || last.startsWith('fail') || last === 'started')) {
+        if (bad) warn(`relay-min 保活：${r.reason || '不可用'}`)
+      }
+      last = key
+    } catch (error) {
+      if (last !== 'fail:exception') warn(`relay-min 保活异常：${error?.message || error}`)
+      last = 'fail:exception'
+    }
+  }
+  const timer = setInterval(tick, intervalMs)
+  if (typeof timer.unref === 'function') timer.unref() // 别把进程钉住
+  return () => { stopped = true; clearInterval(timer) }
+}
+
 // ---------- 接线：provider 的 baseURL 指向代理 ----------
 // 为什么插件要管这件事：App/引擎在某些操作后会重写 profile 的 cordis.patch.yml，
 // 把 baseURL 改回直连（实测 15:28 被改回，导致「代理在跑但没人用」）。
@@ -288,6 +328,13 @@ export function installEdge(ctx, deps = {}) {
   ensureDecodeConfig(home)
   // 引擎重启会带走 relay-min；插件每次加载时把它拉回。不 await，不阻塞加载。
   ensureRelayMin({ home, warn, edgeKeepalive: cfg.edgeKeepalive !== false }).catch(() => {})
+  // 之后按固定间隔盯着：代理中途死掉也能自己回来，不用等用户发现模型不回话再重启
+  const stopKeepalive = installRelayKeepalive({
+    home,
+    warn,
+    edgeKeepalive: cfg.edgeKeepalive !== false,
+    keepaliveMs: cfg.edgeKeepaliveMs,
+  })
   // 接线：provider 可能被 App 重写成直连，这里检查并修回（只在没接上时动，带备份）
   if (cfg.edgeWire !== false) {
     try {
@@ -304,7 +351,8 @@ export function installEdge(ctx, deps = {}) {
     }, { global: true })
   } catch (error) {
     warn(`边缘学习未接管 agent/status：${error?.message || error}`)
+    stopKeepalive()
     return { enabled: false }
   }
-  return { enabled: true, learn: () => learnFromEvents(home, cfg) }
+  return { enabled: true, learn: () => learnFromEvents(home, cfg), dispose: stopKeepalive }
 }

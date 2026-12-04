@@ -43,7 +43,8 @@ export function installStatusUI(ctx, deps) {
     const st = readPatchState(home)
     const n = `${applied()}/${patchTotal()}`
     if (!p || !p.ok) return `-/57 · 探针失败`
-    const pending = Number(p.tally?.hit) || 0
+    // 待打口径与自愈一致：还打得动的 edit 总数（applyable），没有就退回 hit
+    const pending = Number(p.tally?.applyable ?? p.tally?.hit) || 0
     const heal = st.lastApplyAt ? ` · 自愈 ${new Date(st.lastApplyAt).toLocaleTimeString('zh-CN', { hour12: false })}` : ''
     return `${n}${pending ? ` · 待打 ${pending}` : ''}${heal}`
   }

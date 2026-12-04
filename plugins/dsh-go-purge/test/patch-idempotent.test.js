@@ -38,3 +38,29 @@ test('没打过时必须判成未完成', () => {
     + '\t\tconst selection = this.model.current();\n'
   assert.equal(isDone(e, fresh), false)
 })
+
+// 回归（2026-12-04）：pending 原先只数 status=hit 的补丁，导致「partial 里还剩
+// 一条锚点在线」的情况永远不自愈（#32 卡在 1/11 就是这么来的）。
+// 现在 pending 取 applyable —— 还打得动的 edit 总数。
+import { tally } from '../patches/lib/core.mjs'
+import { summarize } from '../lib/patch.js'
+
+test('tally 把 applyable 汇总成待打条数', () => {
+  const t = tally([
+    { status: 'applied', applyable: 0 },
+    { status: 'partial', applyable: 1 },
+    { status: 'hit', applyable: 3 },
+  ])
+  assert.equal(t.applyable, 4)
+  assert.equal(t.partial, 1)
+})
+
+test('partial 里还有可打的 edit 时 pending > 0（否则自愈永远不动）', () => {
+  const s = summarize({ ok: true, total: 57, tally: { applied: 56, partial: 1, hit: 0, applyable: 1 } })
+  assert.equal(s.pending, 1)
+})
+
+test('可打条数为 0 时 pending 归零（不会每 6 小时空跑一次）', () => {
+  const s = summarize({ ok: true, total: 57, tally: { applied: 56, partial: 1, hit: 0, applyable: 0 } })
+  assert.equal(s.pending, 0)
+})

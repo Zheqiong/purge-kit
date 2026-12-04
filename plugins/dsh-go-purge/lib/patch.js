@@ -36,7 +36,8 @@ export function writeProbeFiles(snap) {
       at: new Date().toISOString(),
       applied: Number(tally.applied) || 0,
       total: Number(snap?.total) || 0,
-      pending: Number(tally.hit) || 0,
+      // 待打 = 还打得动的 edit 总数（core 的 applyable）。老快照没有这个字段时退回 hit。
+    pending: Number.isFinite(Number(tally.applyable)) ? Number(tally.applyable) : Number(tally.hit) || 0,
     }))
   } catch { /* /tmp 不可写同样不影响 */ }
 }
@@ -70,7 +71,8 @@ export function summarize(snap) {
     partial: Number(tally.partial) || 0,
     miss: Number(tally.miss) || 0,
     noPkg: Number(tally.no_pkg) || 0,
-    pending: Number(tally.hit) || 0,
+    // 待打 = 还打得动的 edit 总数（core 的 applyable）。老快照没有这个字段时退回 hit。
+    pending: Number.isFinite(Number(tally.applyable)) ? Number(tally.applyable) : Number(tally.hit) || 0,
     error: snap?.error || '',
   }
 }

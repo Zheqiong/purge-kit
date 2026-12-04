@@ -252,6 +252,11 @@ export function probe(root, patches) {
       // hits 的语义是「还剩几处没打」，不是「pattern 命中几处」——
       // 追加型补丁打完 pattern 仍在，按命中数算会永远 partial。
       const hits = edits.filter((e) => !isDone(e, text)).length;
+      // applyable = 真正还能打的条数（锚点还在、又没打过）。
+      // hits 只说明「有几条没打」，锚点被引擎改掉的也算没打 —— 这类永远打不上，
+      // 拿 hits 当「待打」会让自愈每次都白跑一趟；反过来只看 hit 状态又会让
+      // 「打了 1/11、剩下一条锚点在线」这种 partial 永远不自愈（实测 #32）。
+      const applyable = edits.filter((e) => hasAnchor(e, text) && !isDone(e, text)).length;
       const hasMarker = marked(p, text);
       // 判定以前置条件为准：pattern 还剩几个说了算，marker 只用来区分「打过又被覆盖」和「从没打过」。
       // 旧逻辑「marker 命中即 applied」会让打了 1/3 的补丁显示成已生效（实测 #17 三缺二、#42 十二缺四）。
@@ -266,7 +271,7 @@ export function probe(root, patches) {
       } else {
         st = "partial"; // 打了一部分
       }
-      hitsRows.push({ status: st, pkg, file, hits, total: edits.length, marker: hasMarker });
+      hitsRows.push({ status: st, pkg, file, hits, applyable, total: edits.length, marker: hasMarker });
     }
     if (!hitsRows.length) { rows.push({ id: p.id, name: p.name, status: "no_file", pkg: cands.join(",") }); continue; }
     const rank = { hit: 4, drifted: 3, partial: 2, applied: 1, miss: 0, no_needle: 0 };
@@ -276,7 +281,13 @@ export function probe(root, patches) {
     rows.push(Object.assign(
       { id: p.id, name: p.name, status: allApplied ? "applied" : top.status },
       top,
-      { status: allApplied ? "applied" : top.status, targets: hitsRows.length, files: hitsRows.map((r) => r.file) },
+      {
+        status: allApplied ? "applied" : top.status,
+        targets: hitsRows.length,
+        // 整个补丁在所有目标文件里还能打几处：自愈只看这个数
+        applyable: hitsRows.reduce((n, r) => n + (Number(r.applyable) || 0), 0),
+        files: hitsRows.map((r) => r.file),
+      },
     ));
   }
   return rows;
@@ -285,6 +296,9 @@ export function probe(root, patches) {
 export function tally(rows) {
   const t = {};
   for (const r of rows) t[r.status] = (t[r.status] || 0) + 1;
+  // 待打条数是「还打得动的 edit 总数」，不是 hit 状态的补丁数：
+  // partial 里也可能留着锚点还在的一条（#32），只数 hit 会让它永远不自愈。
+  t.applyable = rows.reduce((n, r) => n + (Number(r.applyable) || 0), 0);
   return t;
 }
 

@@ -247,3 +247,20 @@ test('学习一轮后 floor 落到 pressure.json', () => {
   assert.equal(readPressure(home).bec.floor, 3)
   fs.rmSync(home, { recursive: true, force: true })
 })
+
+// 回归（2026-12-04）：relay-min 以前只在插件加载时拉一次，中途死掉就再也没人管，
+// provider 还指着 127.0.0.1:47821 → 下一个请求直接失败，看起来像「模型不回话」。
+import { installRelayKeepalive } from '../lib/edge.js'
+
+test('保活可以关掉，且返回可调用的停止函数', () => {
+  const stop = installRelayKeepalive({ edgeKeepalive: false })
+  assert.equal(typeof stop, 'function')
+  stop()
+})
+
+test('保活默认开启时返回停止函数并能正常停止', () => {
+  const stop = installRelayKeepalive({ keepaliveMs: 60_000, home: fs.mkdtempSync(path.join(os.tmpdir(), 'purge-edge-')) })
+  assert.equal(typeof stop, 'function')
+  stop()
+  stop() // 重复停止不抛错
+})
