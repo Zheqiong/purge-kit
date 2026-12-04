@@ -9,6 +9,7 @@ import { patchSnapshot, invalidatePatches } from './view.js'
 import { healNow, readPatchState } from './patch.js'
 import { ruleCount, lastTextHits, readModeOverride, writeModeOverride } from './textpatch.js'
 import { patchHealthy } from './health.js'
+import { summarizePressure } from './pressure.js'
 
 const ENGINE = '/opt/dsh/node_modules/@deepseek-ai'
 const PATCH_TABLE = '/root/.dsh/profiles/web/node_modules/dsh-go-purge/patches/patches.json'
@@ -56,10 +57,23 @@ export function installStatusUI(ctx, deps) {
 
   try {
     ctx.dshGo.on('purge-relay-restart', async () => {
-      if (await relay()) return { toast: 'Relay 已在线' }
-      try { const child = spawn('node', ['/sdcard/Download/DSH-Go/purge-relay.mjs'], { detached: true, stdio: 'ignore', env: process.env }); child.unref() } catch { return { toast: '启动失败' } }
-      await new Promise((r) => setTimeout(r, 900))
-      return (await relay()) ? { toast: 'Relay 已启动' } : { toast: '未起来，看 /tmp/relay-live.log' }
+      // 真重启：旧进程在跑着也要先杀掉，否则加载的还是旧代码
+      const pidOf = () => {
+        try {
+          for (const d of fs.readdirSync('/proc')) {
+            if (!/^\d+$/.test(d)) continue
+            try { if (fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').includes('purge-relay.mjs')) return Number(d) } catch {}
+          }
+        } catch {}
+        return 0
+      }
+      const wasUp = await relay()
+      const pid = pidOf()
+      if (pid) { try { process.kill(pid, 'SIGTERM') } catch {} ; await new Promise((r) => setTimeout(r, 500)) }
+      try { const child = spawn('node', ['/sdcard/Download/DSH-Go/purge-relay.mjs'], { detached: true, stdio: 'ignore', cwd: '/sdcard/Download/DSH-Go', env: process.env }); child.unref() } catch { return { toast: '启动失败' } }
+      await new Promise((r) => setTimeout(r, 1200))
+      if (await relay()) return { toast: pid ? `Relay 已重启（旧 PID ${pid}）` : (wasUp ? 'Relay 已重启' : 'Relay 已启动') }
+      return { toast: '未起来，看 /tmp/relay-live.log' }
     })
   } catch (e) { deps.warn && deps.warn('action: ' + e.message) }
 
@@ -89,7 +103,6 @@ export function installStatusUI(ctx, deps) {
             { label: '重启 Relay', action: 'relay-start' },
             { label: '跑探针', action: 'probe' },
             { label: '文本层模式', action: 'text-cycle' },
-            { label: '重建变体', action: 'rebuild' },
           ] },
         ],
       }),
@@ -137,6 +150,7 @@ export function installStatusUI(ctx, deps) {
               ['变体', `${v.length} 文件 · ${mapped} 映射`],
               ['补丁', patchLine()],
               ['分类', `${c.length} 条`],
+              ['压制', (() => { const p = summarizePressure(home); return p.total ? `最高 L${p.max} · ${p.total} 题材` : 'L0 · 未触发' })()],
               ['上次组装', st.lastAt ? `${new Date(st.lastAt).toLocaleTimeString('zh-CN', { hour12: false })} · ${st.lastSource || '-'}` : '暂无'],
               ['闭环', (() => {
                 try {
@@ -207,6 +221,7 @@ export function installStatusUI(ctx, deps) {
         children: [
           { type: 'text', tone: 'muted', text: '每模型一份定制正文；byModel 命中，未命中回退主正文' },
           { type: 'list', items: { $: 'data.rows' } },
+          { type: 'actions', items: [{ label: '重建变体', action: 'rebuild', style: 'primary' }] },
         ],
       }),
       data: (scope, emit) => {
@@ -218,6 +233,12 @@ export function installStatusUI(ctx, deps) {
         for (const [n, b] of files) if (!Object.values(st.byModel || {}).includes(n)) rows.push({ title: '(未映射)', subtitle: n, trailing: `${(b / 1024).toFixed(1)}K` })
         emit({ rows })
         return () => {}
+      },
+      actions: {
+        rebuild: () => {
+          try { execFileSync('node', ['/sdcard/Download/DSH-Go/auto-variant.mjs'], { encoding: 'utf8', timeout: 15000 }); return { refresh: true, toast: '变体已重建' } }
+          catch (e) { return { toast: '重建失败：' + String(e.message).slice(0, 20) } }
+        },
       },
     })
   } catch (e) { deps.warn && deps.warn('variants panel: ' + e.message) }
