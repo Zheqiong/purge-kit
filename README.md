@@ -25,3 +25,8 @@ provider `baseURL` → `http://127.0.0.1:47821/v1`，重启引擎。
 ## 状态
 
 补丁 57/57 · 注入 v5 · 20 变体 · 11 分类 · tuning 8 项
+
+## scripts/
+
+命令行工具与独立进程（relay、部署、自检、门禁 CLI、测试）都在这里，清单见 [scripts/README.md](scripts/README.md)。
+日常四件：`purge-check.mjs`（看状态）、`deploy-relay.sh`（改 relay 后部署）、`engine-restart.mjs`（改插件后重启）、`relay-wire.sh`（接线）。
