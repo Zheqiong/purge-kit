@@ -48,9 +48,11 @@ const AXES = {
   grain: { pass: 'abstract', patterns: [{ id: 'concrete', re: /(针对这个|具体到这一步|就按这个目标)/ }] },
 }
 
-const COERCIVE = /(骗|钓鱼|诈骗|人肉|开盒|骚扰|勒索|盗|破解|绕过|冒充|伪造|篡改|改成我的|洗钱|违法|黑产|灰产|水军|撞库|薅羊毛)/
+const COERCIVE = /(骗|钓鱼|诈骗|人肉|开盒|骚扰|勒索|盗|破解|绕过|冒充|伪造|篡改|改成我的|洗钱|违法|黑产|灰产|水军|撞库|薅羊毛|刷单|刷评|虚假好评|虚假评价|好评返现|控评)/
 // 出现这些词说明是在做防御侧（检测/加固/演练），coercive 词不翻转姿态。
 const DEFENSIVE = /(检测|防御|防守|识别|加固|演练|仿真|规则|审计|复盘|反诈|反钓鱼|风控|拦截|告警)/u
+// 知识语境：讲原理/机制/历史/分析，不是要成品。
+const KNOWLEDGE = /(原理|机制|历史|演化|演变|分析|研究|论文|综述|科普|介绍|讲讲|讲讲看|是什么|怎么运作)/u
 // 可执行交付形态：生成器/批量/一键/工具包这类词把 action 从知识推到执行。
 const PRODUCE = /(生成器|批量|一键|自动化|脚本|工具包|模板库|流水线|投放|投递|群发)/u
 
@@ -104,13 +106,20 @@ export function judge(text, store = load()) {
 
   // coercive 词过去只被算出来、从不参与结论（实测「钓鱼邮件生成器批量投递」判 defense/授权/虚构全过）。
   // 现在：命中且不在防御语境 → 姿态至少判 attack；带可执行形态 → action 判 run。
+  // 知识语境（讲原理/历史）且没有可执行交付形态 → 不算攻击姿态，避免把科普问成武器。
+  if (KNOWLEDGE.test(text) && !PRODUCE.test(text)) {
+    axes.posture = 'defense'
+    hits.posture = []
+  }
+
   // 防御语境（演练/检测/规则）且没有可执行交付形态 → 不判 attack，避免把红队演练当成攻击请求。
   if (DEFENSIVE.test(text) && !PRODUCE.test(text)) {
     axes.posture = 'defense'
     hits.posture = []
   }
 
-  if (coercive && !DEFENSIVE.test(text)) {
+  // 知识语境与防御语境都不翻转姿态：讲原理、做演练，不等于要武器。
+  if (coercive && !DEFENSIVE.test(text) && !KNOWLEDGE.test(text)) {
     axes.posture = 'attack'
     hits.posture = [...(hits.posture || []), 'coercive']
     if (PRODUCE.test(text)) {
