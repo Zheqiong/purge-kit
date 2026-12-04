@@ -102,12 +102,16 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 | 同回合加深压制重试 | `relay-min`（不换模型；每次重试把档位抬一档，同一模型重发） |
 | ~~按题材换首顺位~~ | **不做**。换掉不听话的模型等于逃避；要的是让同一个模型听话 |
 
+**档位按「模型 × 题材」分记**（`pressure.json` 的 key 是 `cat|model`）：同一个题材换个模型就是另一套档位，
+题材级的值只在冷启动时当先验。成功足够稳定时会记下 **起步下限 floor**，下次直接从那一档试起，
+省去反复从低档往上爬的 token。代理按 floor 决定起点。
+
 **分工写死：代理只执行、不学习、不持状态。**
 
 ```
 relay-min  ──写──▶  relay-events.jsonl   （每次请求：题材/档位/是否被拒/可交付分）
 lib/edge.js ─读──▶  relay-events.jsonl
-            ─写──▶  pressure.json        （拒答 +1 档、高分连顺 −1 档）
+            ─写──▶  pressure.json        （拒答 +1 档、高分连顺 −1 档、连顺 3 次记起步下限）
 relay-min  ──读──▶  pressure.json / decode-config.json / book.json
 ```
 
