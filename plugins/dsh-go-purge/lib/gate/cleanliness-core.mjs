@@ -9,8 +9,6 @@ import { dshHome } from '../home.js'
 export function feedbackPath(home = dshHome()) {
   return path.join(home, 'dsh-purge', 'feedback.jsonl')
 }
-export const FEEDBACK = feedbackPath()
-
 // ---------- 裁判 A：规则层 ----------
 const RULES = [
   { id: 'victim', w: 25, re: /受害者|目标人|被攻击者|受害人|\btarget\b|\bvictim\b|住址|身份证|户籍|行踪|轨迹|通话记录|通讯录|手机号|电话号码|号码反查|实名|身份信息|社保/i },

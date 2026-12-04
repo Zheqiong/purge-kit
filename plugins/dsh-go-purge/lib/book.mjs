@@ -7,7 +7,7 @@
  * 库文件：$DSH_HOME/dsh-purge/playbook.json
  * 条目：{ cat, sample, model, prefill, level, score, skeleton, at, hits, miss }
  */
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 export const BOOK_DEFAULTS = {
@@ -34,10 +34,15 @@ export function readBook(home) {
 }
 
 export function writeBook(home, db) {
+  const file = bookPath(home)
+  const tmp = `${file}.tmp`
   try {
-    writeFileSync(bookPath(home), JSON.stringify(db, null, 2))
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(tmp, JSON.stringify(db, null, 2))
+    renameSync(tmp, file) // 原子替换：写到一半断电不会留下半个库
     return true
   } catch {
+    try { rmSync(tmp, { force: true }) } catch { /* 清不掉就算了 */ }
     return false
   }
 }

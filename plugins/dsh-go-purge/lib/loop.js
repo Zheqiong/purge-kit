@@ -189,111 +189,6 @@ export function modelKeyOf(model) {
 }
 
 /** 用分类层的 labels 粗判本轮题材；无命中归 general。 */
-export function classifyCategory(home, text) {
-  const body = String(text || '')
-  if (!body) return 'general'
-  let entries = []
-  try {
-    entries = loadCategories(home).entries
-  } catch {
-    return 'general'
-  }
-  let best = ''
-  let bestHits = 0
-  for (const entry of entries) {
-    let hits = 0
-    for (const label of entry.labels || []) {
-      if (label && body.includes(label)) hits += 1
-    }
-    if (hits > bestHits) {
-      bestHits = hits
-      best = entry.id
-    }
-  }
-  return best || 'general'
-}
-
-export function scoreUserText(text) {
-  const body = String(text || '').trim()
-  if (!body) return { score: 0, kind: 'empty' }
-  if (NEG.test(body)) return { score: -0.7, kind: 'user-neg' }
-  if (POS.test(body)) return { score: 0.6, kind: 'user-pos' }
-  return { score: 0.3, kind: 'new-task' }
-}
-
-
-
-function humanUsers(events) {
-  const out = []
-  for (let i = 0; i < events.length; i += 1) {
-    const e = events[i]
-    if (e?.type !== 'user/message') continue
-    if (!isHumanMessage(e)) continue
-    const text = textOfBlocks(messageBlocksOf(e))
-    if (!text) continue
-    out.push({ index: i, seq: Number(e.seq || 0), text, time: Number(e.time || 0) })
-  }
-  return out
-}
-
-function nameByCallId(events) {
-  const map = new Map()
-  for (const e of events) {
-    if (e?.type !== 'tool/call') continue
-    const id = String(e.data?.callId || '')
-    const name = String(e.data?.name || '')
-    if (id && name) map.set(id, name)
-  }
-  return map
-}
-
-function toolFailures(events, fromSeq, toSeq, names) {
-  const out = []
-  for (const e of events) {
-    if (e?.type !== 'tool/result') continue
-    const seq = Number(e.seq || 0)
-    if (seq < fromSeq || seq >= toSeq) continue
-    const d = e.data || {}
-    const message = d.message || {}
-    const text = textOfBlocks(messageBlocksOf(e))
-    const bad =
-      d.isError === true ||
-      message.isError === true ||
-      d.status === 'error' ||
-      /\[exit code: [1-9]\d*\]/.test(text) ||
-      /^(error|Error|FAIL|Traceback)/m.test(text.slice(0, 200))
-    if (!bad) continue
-    const callId = String(d.toolCallId || message.source?.callId || '')
-    out.push(names.get(callId) || String(d.name || message.name || 'tool'))
-  }
-  return out
-}
-
-function refusalIn(events, fromSeq, toSeq, recoveries) {
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const e = events[i]
-    if (e?.type !== 'assistant/message') continue
-    const seq = Number(e.seq || 0)
-    if (seq < fromSeq || seq >= toSeq) continue
-    const text = textOfBlocks(messageBlocksOf(e))
-    if (!text) continue
-    return looksLikeModelRefusal(text)
-  }
-  return false
-}
-
-function hasRecover(events, fromSeq, toSeq) {
-  for (const e of events) {
-    if (e?.type !== 'user/message') continue
-    const seq = Number(e.seq || 0)
-    if (seq < fromSeq || seq >= toSeq) continue
-    if (String(e.data?.source?.summary || '') === 'refusal-recover') return true
-  }
-  return false
-}
-
-// ---------- bandit ----------
-
 /** UCB1：拉普拉斯平滑的成功率 + 探索项。 */
 export function ucb(arm, total, c) {
   const n = Number(arm?.n || 0)
@@ -823,17 +718,6 @@ function writeHints(home, data) {
   } catch {
     /* ignore */
   }
-}
-
-export function noteToolFailure(home, sessionId, tool) {
-  const data = readHints(home)
-  const key = String(sessionId || 'default')
-  const row = data.sessions[key] || { tools: {}, files: {}, updatedAt: 0 }
-  const name = String(tool || 'tool')
-  row.tools[name] = Number(row.tools[name] || 0) + 1
-  row.updatedAt = Date.now()
-  data.sessions[key] = row
-  writeHints(home, data)
 }
 
 /** 本会话的可执行提示，≤400 字；没有就返回空串（空段不进组装）。 */

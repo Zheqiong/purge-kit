@@ -45,12 +45,16 @@ export function readPolicy(home = dshHome()) {
     contract: cfg.contract !== false,
     behavior: cfg.behavior !== false,
     combinedReview: cfg.combinedReview !== false,
+    // 干净度阈值：与 cleanliness-core 的默认值保持一致，别让两处各说各的
+    cleanThreshold: Number.isFinite(cfg.cleanThreshold) ? cfg.cleanThreshold : 20,
   }
 }
 
 function appendHistory(home, entry) {
   try {
-    const file = path.join(home, 'dsh-purge', 'gate-history.jsonl')
+    const dir = path.join(home, 'dsh-purge')
+    const file = path.join(dir, 'gate-history.jsonl')
+    fs.mkdirSync(dir, { recursive: true }) // 首次交付时目录还不存在，不建就静默丢历史
     fs.appendFileSync(file, `${JSON.stringify(entry)}\n`, 'utf8')
     const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)
     if (lines.length > 500) fs.writeFileSync(file, `${lines.slice(-500).join('\n')}\n`, 'utf8')
@@ -172,7 +176,11 @@ export function runGate(spec, opts = {}) {
   }
 
   // 7) 批量
-  const scale = bulkScale(`${cleaned?.task || ''} ${JSON.stringify(artifacts)}`, policy.bulkLimit)
+  // artifacts 可能是循环引用（模型传了自引用对象），序列化失败不能把整个门禁带崩
+  const artifactsText = (() => {
+    try { return JSON.stringify(artifacts) } catch { return String((artifacts || []).length) }
+  })()
+  const scale = bulkScale(`${cleaned?.task || ''} ${artifactsText}`, policy.bulkLimit)
   if (scale.exceeds) {
     report.steps.bulk = auth.ok ? 'AUTHORIZED' : 'REVIEW'
     report.bulk = { max: scale.max, ...auth }
@@ -212,6 +220,7 @@ function finish(home, report, spec, opts, cleaned) {
     task: report.task,
     verdict: report.gate.verdict,
     blocks,
+    reviews, // 面板要读待审项；只写 blocks 会让「待审」永远为空
     out: opts.outDir || '',
   })
 

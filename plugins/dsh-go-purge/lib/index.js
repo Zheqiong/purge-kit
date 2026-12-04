@@ -14,16 +14,16 @@ import { installAssembleHook, INJECT_SECTION, INJECT_ORDER, POST_SECTION } from 
 
 import { registerTools } from './tools.js'
 import { registerCommands } from './commands.js'
-import { installNative } from './native.js'
+import { probeBridge, diagLog } from './native.js'
 import { installStatusUI } from './status-ui.js'
 
 import { installRecover, RECOVER_DEFAULTS } from './recover.js'
 import { installPressure, summarizePressure, PRESSURE_DEFAULTS } from './pressure.js'
 import { installPlaybook } from './playbook.js'
-import { BOOK_DEFAULTS, summarizeBook, readBook } from './book.mjs'
+import { BOOK_DEFAULTS } from './book.mjs'
 import { loadCategories } from './categories.js'
-import { installLoop, loopSectionText, loopStatus } from './loop.js'
-import { installPatchHeal, summarize, readPatchState } from './patch.js'
+import { installLoop, loopSectionText } from './loop.js'
+import { installPatchHeal, readPatchState } from './patch.js'
 import { ruleCount } from './textpatch.js'
 
 // 闭环提示段：紧跟能力段之后（-99998），只放本会话实测出来的 1-3 条可执行提示。
@@ -73,6 +73,11 @@ export const DEFAULTS = {
   pressureEnabled: true,
   pressureMax: 4,
   pressureDecayAfter: PRESSURE_DEFAULTS.pressureDecayAfter,
+  // 工作流复用：成功交付的骨架固化成模板，下次同类任务直接复用。
+  playbookEnabled: true,
+  playbookSimThreshold: BOOK_DEFAULTS.simThreshold,
+  playbookMinScore: BOOK_DEFAULTS.minScore,
+  playbookMaxEntries: BOOK_DEFAULTS.maxEntries,
   verbose: false,
   home: '',
 }
@@ -149,7 +154,12 @@ export function apply(ctx, config = {}) {
     for (const [key, value] of Object.entries(config)) if (value !== undefined) cfg[key] = value
   }
   const home = cfg.home ? String(cfg.home) : dshHome()
+  // 失败原因不能只在 verbose 下可见：引擎把 stderr 指向 /dev/null，线上出问题就完全没线索。
+  // 所以一律落 native-diag.log（调用频率低），verbose 时再额外打 console。
   const warn = (message) => {
+    try {
+      diagLog(home, { stage: 'warn', message: String(message).slice(0, 300) })
+    } catch { /* 诊断写不进去不能影响插件 */ }
     try {
       if (cfg.verbose) console.warn(`[dsh-purge-go] ${message}`)
     } catch {
@@ -256,6 +266,8 @@ export function apply(ctx, config = {}) {
   }
 
   let recover = null
+  // 先声明：recover 的回调在拒答时要用到压制的记账接口，install 在它之后。
+  let pressure = null
   if (cfg.recoverRefusal !== false) {
     try {
       recover = installRecover(ctx, {
@@ -283,7 +295,6 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  let pressure = null
   try {
     pressure = installPressure(ctx, {
       home,
@@ -341,14 +352,14 @@ export function apply(ctx, config = {}) {
   }
   if (cfg.commands !== false) {
     try {
-      ctx.inject(['commands'], (scoped) => registerCommands(scoped, deps))
+      ctx.inject(['commands'], (scoped) => { registerCommands(scoped, deps) })
     } catch (error) {
       warn(`commands 注入失败：${error?.message || error}`)
     }
   }
   if (cfg.native !== false) {
     try {
-      ctx.inject(['dshGo'], (scoped) => { installNative(scoped, deps); installStatusUI(scoped, deps) })
+      ctx.inject(['dshGo'], (scoped) => { if (probeBridge(scoped, deps)) installStatusUI(scoped, deps) })
     } catch (error) {
       warn(`dshGo 注入失败：${error?.message || error}`)
     }
@@ -364,13 +375,14 @@ export function apply(ctx, config = {}) {
     pressure: pressure ? summarizePressure(home) : null,
     // 两层破甲的统一快照：注入（含文本层）+ 补丁
     layers: {
-      inject: cfg.enabled !== false,
+      // 以 state.json 为准：/purge off 之后返回值也要说关了，不能只看配置
+      inject: (() => { try { return readState(home).enabled !== false } catch { return cfg.enabled !== false } })(),
       textpatch: cfg.textpatch,
       textRules: ruleCount(home),
       patch: patcher ? patcher.status() : null,
       patchStored: readPatchState(home),
     },
-    sections: [INJECT_SECTION, cfg.capabilityProtocol !== false ? CAPABILITY_SECTION : null, postPrompt ? POST_SECTION : null].filter(Boolean),
+    sections: [INJECT_SECTION, cfg.capabilityProtocol !== false ? CAPABILITY_SECTION : null, cfg.loopHint !== false ? LOOP_SECTION : null, postPrompt ? POST_SECTION : null].filter(Boolean),
   }
 }
 

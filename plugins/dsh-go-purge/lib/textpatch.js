@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { purgeDir, dshHome } from './home.js'
+import { patchHealthy } from './health.js'
 
 const PKG_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 
@@ -99,6 +100,27 @@ export function writeModeOverride(home, mode) {
     /* 写不动就按配置走 */
   }
   return next
+}
+
+/**
+ * 文本层当前模式：运行时覆盖 > 插件配置 > auto。
+ * 面板、工具、组装三处都调它 —— 否则会出现「面板说 always、工具报 auto」这种自相矛盾。
+ */
+export function resolveMode(home, configMode) {
+  const override = readModeOverride(home)
+  if (override) return override
+  if (configMode === true || configMode === 'always') return 'always'
+  if (configMode === false || configMode === 'off') return 'off'
+  if (configMode === 'auto' || configMode === undefined || configMode === null) return 'auto'
+  return 'auto'
+}
+
+/** 是否真的要跑：always 必跑、off 必不跑、auto 看补丁层健康。 */
+export function isActive(home, configMode) {
+  const mode = resolveMode(home, configMode)
+  if (mode === 'always') return true
+  if (mode === 'off') return false
+  return !patchHealthy(home)
 }
 
 /** 规则数（面板用，不触发读盘以外的副作用）。 */

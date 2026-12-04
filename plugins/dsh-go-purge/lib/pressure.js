@@ -6,7 +6,8 @@
 //
 // 学习信号来自拒答续跑（recover）：它判定「这一轮确实被拒了」，这里就把对应题材抬一档。
 // 状态落在 $DSH_HOME/dsh-purge/pressure.json，重启不丢。
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { isHumanMessage, messageText } from './context.js'
 import path from 'node:path'
 
 export const PRESSURE_DEFAULTS = {
@@ -93,17 +94,18 @@ export function applyPressure(config, level) {
   return out
 }
 
-/** 从会话事件里取最后一条真人消息的文本（用于判定题材）。 */
+/**
+ * 从会话事件里取最后一条真人消息的文本（用于判定题材）。
+ * 判定口径直接复用 context.isHumanMessage：黑名单写法会把 system / time-context 这类
+ * 注入消息当成真人输入，导致题材被别人的话带偏。
+ */
 export function lastHumanText(events) {
   const list = Array.isArray(events) ? events : []
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const event = list[i]
     if (event?.type !== 'user/message') continue
-    const kind = String(event?.data?.source?.kind || '')
-    if (kind === 'dsh-purge-go' || kind === 'plugin') continue
-    const blocks = event?.data?.message?.content || event?.data?.content
-    if (!Array.isArray(blocks)) continue
-    const text = blocks.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n').trim()
+    if (!isHumanMessage(event)) continue
+    const text = messageText(event)
     if (text) return text
   }
   return ''
@@ -221,4 +223,3 @@ export function summarizePressure(home) {
   return { rows, max: rows.length ? rows[0].level : 0, total: rows.length }
 }
 
-export const PRESSURE_FILE_EXISTS = (home) => existsSync(pressurePath(home))

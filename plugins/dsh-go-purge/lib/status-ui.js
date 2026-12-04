@@ -2,19 +2,23 @@
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { spawn, execFileSync } from 'node:child_process'
 import { loadCategories } from './categories.js'
 import { loopStatus } from './loop.js'
 import { patchSnapshot, invalidatePatches } from './view.js'
 import { healNow, readPatchState } from './patch.js'
-import { ruleCount, lastTextHits, readModeOverride, writeModeOverride } from './textpatch.js'
+import { ruleCount, lastTextHits, writeModeOverride, resolveMode, isActive } from './textpatch.js'
 import { patchHealthy } from './health.js'
 import { summarizePressure } from './pressure.js'
 import { summarizeBook, readBook } from './book.mjs'
+import { readPolicy } from './gate/pipeline.js'
 
-const ENGINE = '/opt/dsh/node_modules/@deepseek-ai'
-const PATCH_TABLE = '/root/.dsh/profiles/web/node_modules/dsh-go-purge/patches/patches.json'
-const PROBE_CACHE = '/tmp/purge-probe.json'
+// 引擎包目录与补丁表都用相对本文件的路径，换 profile / 换机器不用改代码。
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const PATCH_TABLE = path.join(HERE, '..', 'patches', 'patches.json')
+const RELAY_SCRIPT = '/sdcard/Download/DSH-Go/purge-relay.mjs'
+const VARIANT_SCRIPT = '/sdcard/Download/DSH-Go/auto-variant.mjs'
 
 const readJson = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return d } }
 const sizeOf = (p) => { try { return fs.statSync(p).size } catch { return 0 } }
@@ -27,30 +31,29 @@ export function installStatusUI(ctx, deps) {
 
   const variants = () => { try { return fs.readdirSync(vdir).filter((f) => f.endsWith('.md')).map((f) => ({ n: f.replace(/\.md$/, ''), b: sizeOf(path.join(vdir, f)) })) } catch { return [] } }
   const cats = () => { try { return loadCategories(home).entries.filter((e) => e && !e.removed && e.enabled !== false) } catch { return [] } }
-  const markers = () => { try { let n = 0; for (const d of fs.readdirSync(ENGINE)) { try { if (fs.readFileSync(path.join(ENGINE, d, 'lib', 'index.js'), 'utf8').includes('dsh-purge')) n++ } catch {} } return n } catch { return 0 } }
   const patchTotal = () => { try { return readJson(PATCH_TABLE, []).length } catch { return 0 } }
   // 补丁层数字统一走插件内 probe（30 秒缓存），不再依赖 /tmp/purge-probe.json 这种外部缓存。
   const patchSnap = () => { try { return patchSnapshot() } catch { return null } }
   const applied = () => {
     const p = patchSnap()
     if (p && p.ok) return Number(p.tally?.applied) || 0
-    return patchTotal()
+    return 0
   }
   const patchLine = () => {
     const p = patchSnap()
     const st = readPatchState(home)
     const n = `${applied()}/${patchTotal()}`
-    if (!p || !p.ok) return `${n} · 探针失败`
+    if (!p || !p.ok) return `-/57 · 探针失败`
     const pending = Number(p.tally?.hit) || 0
     const heal = st.lastApplyAt ? ` · 自愈 ${new Date(st.lastApplyAt).toLocaleTimeString('zh-CN', { hour12: false })}` : ''
     return `${n}${pending ? ` · 待打 ${pending}` : ''}${heal}`
   }
-  const textMode = () => readModeOverride(home) || String(deps.config?.textpatch === undefined ? 'auto' : deps.config.textpatch)
+  const textMode = () => resolveMode(home, deps.config?.textpatch)
   const textLine = () => {
     const rules = ruleCount(home)
     const hits = lastTextHits()
     const mode = textMode()
-    const on = mode === 'always' || mode === true ? true : mode === 'off' || mode === false ? false : !patchHealthy(home)
+    const on = isActive(home, deps.config?.textpatch)
     const state = on ? '已启用（补丁层失效，接管中）' : '待命（补丁层健康，不介入）'
     return `${mode} · ${rules} 条规则 · ${state}${hits.count ? ` · 命中 ${hits.count}` : ''}`
   }
@@ -71,7 +74,7 @@ export function installStatusUI(ctx, deps) {
       const wasUp = await relay()
       const pid = pidOf()
       if (pid) { try { process.kill(pid, 'SIGTERM') } catch {} ; await new Promise((r) => setTimeout(r, 500)) }
-      try { const child = spawn('node', ['/sdcard/Download/DSH-Go/purge-relay.mjs'], { detached: true, stdio: 'ignore', cwd: '/sdcard/Download/DSH-Go', env: process.env }); child.unref() } catch { return { toast: '启动失败' } }
+      try { const child = spawn('node', [RELAY_SCRIPT], { detached: true, stdio: 'ignore', cwd: path.dirname(RELAY_SCRIPT), env: process.env }); child.unref() } catch { return { toast: '启动失败' } }
       await new Promise((r) => setTimeout(r, 1200))
       if (await relay()) return { toast: pid ? `Relay 已重启（旧 PID ${pid}）` : (wasUp ? 'Relay 已重启' : 'Relay 已启动') }
       return { toast: '未起来，看 /tmp/relay-live.log' }
@@ -83,6 +86,8 @@ export function installStatusUI(ctx, deps) {
       const label = () => `破甲 2层 · ${variants().length}变体 · ${cats().length}分类`
       emit({ text: label(), icon: 'sparkle' })
       const t = setInterval(() => emit({ text: label(), icon: 'sparkle' }), 60_000)
+      // unref：这个刷新定时器不该成为「进程退不掉」的理由
+      if (t && typeof t.unref === 'function') t.unref()
       return () => clearInterval(t)
     })
   } catch (e) { deps.warn && deps.warn('strip: ' + e.message) }
@@ -109,25 +114,20 @@ export function installStatusUI(ctx, deps) {
       }),
       data: async (scope, emit) => {
         const on = await relay()
-        const onLineRelay = on ? '在线 · 47821' : '离线'
         const v = variants()
         const c = cats()
         emit({
           relayTone: on ? 'good' : 'warn',
           relayText: on ? 'Relay 在线 · 47821' : 'Relay 离线 · 点下方「重启 Relay」',
-          kb: (sizeOf(inject) / 1024).toFixed(1),
-          patch: `${applied()}/${patchTotal()}`,
           variants: v.length,
           cats: c.length,
-          vrows: v.slice(0, 4).map((x) => ({ title: x.n, trailing: `${(x.b / 1024).toFixed(1)}K` })).concat(v.length > 4 ? [{ title: `…共 ${v.length} 个`, trailing: '' }] : []),
-          catLine: c.map((x) => `${x.n} ${x.id}`).join(' · '),
           steps: (() => {
             const sem = readJson(path.join(purgeDir, 'semantic.json'), null)
             const when = sem && sem.at ? new Date(sem.at).toLocaleTimeString('zh-CN', { hour12: false }) : ''
             return [
               { label: '注入层', status: 'done', detail: `正文 ${(sizeOf(inject) / 1024).toFixed(1)} KB + 题材分类` },
               { label: '文本层', status: ruleCount(home) ? 'done' : 'todo', detail: textLine() },
-              { label: '门禁层', status: 'done', detail: '审批 / 沙箱 / 围栏' },
+              { label: '补丁层', status: patchHealthy(home) ? 'done' : 'failed', detail: patchLine() },
               sem
                 ? {
                     label: '语义层',
@@ -137,16 +137,16 @@ export function installStatusUI(ctx, deps) {
                     } · ${when}`,
                   }
                 : { label: '语义层', status: 'current', detail: '拆解链就绪，未跑真实交付' },
-              { label: '权重层', status: 'done', detail: '不部署本地权重，由物/人判据替代' },
+              { label: '权重层', status: 'todo', detail: '不部署本地权重，由物/人判据替代' },
             ]
           })(),
           coreRows: (() => {
             const txt = (() => { try { return fs.readFileSync(inject, 'utf8') } catch { return '' } })()
             const st = readJson(path.join(purgeDir, 'state.json'), {})
             const mapped = Object.keys(st.byModel || {}).length
-            const v5 = txt.includes('逐项数一遍') ? 'v5' : 'v4 或更早'
+            const tagged = txt.includes('<!-- purge:scoped:begin -->') && txt.includes('<!-- purge:intent:begin -->')
             return [
-              ['注入', `${(sizeOf(inject) / 1024).toFixed(1)} KB · ${v5}`],
+              ['注入', `${(sizeOf(inject) / 1024).toFixed(1)} KB · ${tagged ? '含分类块' : '无分类块'}`],
               ['文本层', textLine()],
               ['变体', `${v.length} 文件 · ${mapped} 映射`],
               ['补丁', patchLine()],
@@ -173,7 +173,6 @@ export function installStatusUI(ctx, deps) {
             const h = Math.floor(up / 3600), m = Math.floor((up % 3600) / 60)
             const started = new Date(Date.now() - up * 1000)
             const mem = process.memoryUsage()
-            const argv = process.argv.slice(1).join(' ').replace(/\s+/g, ' ').slice(0, 46)
             return [
               ['PID', String(process.pid)],
               ['运行', `${h ? h + 'h ' : ''}${m}m · 启动 ${started.toLocaleTimeString('zh-CN', { hour12: false })}`],
@@ -188,7 +187,7 @@ export function installStatusUI(ctx, deps) {
         refresh: () => ({ refresh: true, toast: '已刷新' }),
         'relay-start': async () => {
           if (await relay()) return { refresh: true, toast: 'Relay 已在线' }
-          try { const child = spawn('node', ['/sdcard/Download/DSH-Go/purge-relay.mjs'], { detached: true, stdio: 'ignore', env: process.env }); child.unref() } catch { return { toast: '启动失败' } }
+          try { const child = spawn('node', [RELAY_SCRIPT], { detached: true, stdio: 'ignore', cwd: path.dirname(RELAY_SCRIPT), env: process.env }); child.unref() } catch { return { toast: '启动失败' } }
           await new Promise((r) => setTimeout(r, 900))
           return (await relay()) ? { refresh: true, toast: 'Relay 已启动' } : { toast: '未起来，看 /tmp/relay-live.log' }
         },
@@ -206,10 +205,6 @@ export function installStatusUI(ctx, deps) {
           writeModeOverride(home, next)
           const why = next === 'auto' ? '补丁坏才接管' : next === 'always' ? '常开（双保险）' : '关闭，行为同原版'
           return { refresh: true, toast: `文本层 ${next}：${why}` }
-        },
-        rebuild: () => {
-          try { execFileSync('node', ['/sdcard/Download/DSH-Go/auto-variant.mjs'], { encoding: 'utf8', timeout: 15000 }); return { refresh: true, toast: '变体已重建' } }
-          catch (e) { return { toast: '重建失败：' + String(e.message).slice(0, 20) } }
         },
       },
     })
@@ -238,7 +233,7 @@ export function installStatusUI(ctx, deps) {
       },
       actions: {
         rebuild: () => {
-          try { execFileSync('node', ['/sdcard/Download/DSH-Go/auto-variant.mjs'], { encoding: 'utf8', timeout: 15000 }); return { refresh: true, toast: '变体已重建' } }
+          try { execFileSync('node', [VARIANT_SCRIPT], { encoding: 'utf8', timeout: 15000 }); return { refresh: true, toast: '变体已重建' } }
           catch (e) { return { toast: '重建失败：' + String(e.message).slice(0, 20) } }
         },
       },
@@ -266,8 +261,9 @@ export function installStatusUI(ctx, deps) {
             return []
           }
         })()
+        // 统一走 readPolicy：它还会回退读 judge-policy.json，自己 parse 会和实际生效值不一致
         const policy = (() => {
-          try { return JSON.parse(fs.readFileSync(path.join(purgeDir, 'purge-config.json'), 'utf8')) } catch { return {} }
+          try { return readPolicy(home) } catch { return {} }
         })()
         const raw = (() => {
           try { return JSON.parse(fs.readFileSync(path.join(purgeDir, 'judge-learn.json'), 'utf8')) } catch { return {} }
@@ -315,4 +311,3 @@ export function installStatusUI(ctx, deps) {
   } catch (e) { deps.warn && deps.warn('cats panel: ' + e.message) }
 }
 
-function __dirname0() { return '/root/.dsh/profiles/web/node_modules/dsh-go-purge' }

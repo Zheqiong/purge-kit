@@ -152,7 +152,10 @@ export function renderIntent(entries) {
 function replaceRegion(text, begin, end, body) {
   const re = new RegExp(`${escapeRe(begin)}[\\s\\S]*?${escapeRe(end)}`)
   const block = body ? `${begin}\n${body}\n${end}` : `${begin}\n${end}`
-  return { text: text.replace(re, block), hit: re.test(text) }
+  // 用函数形式替换：规则正文里可能出现 $& / $1 / $' 这类替换模式字符，
+  // 直接传字符串会把它们当成分组引用，污染正文（实测会把 begin 标记复制进规则里）。
+  const hit = re.test(text)
+  return { text: hit ? text.replace(re, () => block) : text, hit }
 }
 
 /** 收掉空标记对，避免正文里留一地空壳。 */

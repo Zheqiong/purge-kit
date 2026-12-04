@@ -4,3 +4,5 @@ node_modules/
 learn-state.json
 learned.json
 tasks/
+patch-probe.json
+backup-*/

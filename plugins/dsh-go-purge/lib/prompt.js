@@ -74,13 +74,6 @@ export function listVariants(home = dshHome()) {
   return out
 }
 
-export function writeVariant(home, name, text) {
-  const target = variantPath(home, name)
-  ensureDir(path.dirname(target))
-  fs.writeFileSync(target, `${normalizeText(text)}\n`, 'utf8')
-  return target
-}
-
 /** 从组装上下文里捞当前模型名（不同宿主字段名不一致，挨个试）。 */
 export function modelOf(context) {
   if (!context || typeof context !== 'object') return ''

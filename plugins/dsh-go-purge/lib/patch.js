@@ -46,7 +46,9 @@ export function patchStatePath(home) {
 
 export function readPatchState(home) {
   try {
-    return JSON.parse(fs.readFileSync(patchStatePath(home), 'utf8'))
+    const raw = JSON.parse(fs.readFileSync(patchStatePath(home), 'utf8'))
+    // 磁盘上可能是 null / 数组 / 半截写入 —— 调用方都按对象取值，这里统一兜成对象
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
   } catch {
     return {}
   }

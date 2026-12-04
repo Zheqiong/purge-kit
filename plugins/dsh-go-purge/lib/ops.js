@@ -1,57 +1,34 @@
 // 动作层：面板、命令、工具三处共用同一套实现，避免三份行为分叉。
 import { readFileSync } from 'node:fs'
-import { backupFile, injectPath, fileBytes } from './home.js'
+import { backupFile, injectPath } from './home.js'
 import { readState, setEnabled, setVariant, setModelVariant } from './state.js'
 import { seedInject, writeInject, normalizeText, sanitizeName, listVariants, defaultPromptText } from './prompt.js'
 import { loadCategories, applyCategories, addCategory, removeCategory, setCategoryEnabled, resetOverlay } from './categories.js'
-import { apply as patchApplyCore, restore as patchRestoreCore, detectRoot } from '../patches/lib/core.mjs'
+import { restore as patchRestoreCore, detectRoot } from '../patches/lib/core.mjs'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** 正文硬上限（字符）：防止一次误粘贴把组装撑爆。 */
 export const MAX_PROMPT_CHARS = 200_000
 
-/** 补丁备份根：<home>/dsh-purge/patch-backup/<stamp>/ */
+/**
+ * 补丁备份根：<home>/dsh-purge/patch-backups/<stamp>/（新写入用这个）
+ * 旧版写的是单数 patch-backup，还原时两个都扫，避免升级后找不到历史备份。
+ */
 function patchBackupRoot(home) {
-  return join(home, 'dsh-purge', 'patch-backup')
+  return join(home, 'dsh-purge', 'patch-backups')
+}
+function patchBackupRoots(home) {
+  return [
+    join(home, 'dsh-purge', 'patch-backups'),
+    join(home, 'dsh-purge', 'patch-backup'),
+  ]
 }
 
 /**
  * 应用补丁。返回真实结果：errors 非空就是失败，调用方据实显示。
  * 不吞错、不猜成功。
  */
-export function patchApply(home, opts = {}) {
-  const root = opts.root || detectRoot()
-  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
-  const backupDir = join(patchBackupRoot(home), stamp)
-  const report = patchApplyCore(root, { backupDir })
-  // ok 的判据：没有 error，且不是「回滚了」的状态
-  const rolledBack = report.rolledBack === true
-  const rollbackFailed = report.rollbackFailed === true
-  // 三种失败要分开说，别混成一句「失败」：
-  //   ① 没改成功但干净回滚了 ② 改了但回滚也失败（最危险）③ 其他错误
-  const ok = report.errors.length === 0 && !rolledBack && !rollbackFailed
-  let reason = firstReason(report.errors)
-  if (rollbackFailed) {
-    const miss = (report.rollbackMissed || []).map((m) => m.rel).slice(0, 3).join('、')
-    reason = `回滚未完成，${(report.rollbackMissed || []).length} 个文件仍是改后状态${miss ? '（' + miss + '）' : ''}`
-  } else if (rolledBack && !reason) {
-    reason = '校验未通过，已全部回滚'
-  }
-  return {
-    ok,
-    applied: report.applied,
-    failed: report.failed,
-    rolledBack,
-    rollbackFailed,
-    rollbackMissed: report.rollbackMissed || [],
-    backupDir: report.backupDir || '',
-    errors: report.errors,
-    logs: report.logs,
-    reason,
-  }
-}
-
 /** 把 errors 数组压成一句人能读的原因。 */
 function firstReason(errors) {
   if (!Array.isArray(errors) || !errors.length) return ''
@@ -65,19 +42,22 @@ function firstReason(errors) {
  * 没有备份时明确报错，不假装成功。
  */
 export function patchRevert(home, opts = {}) {
-  const base = patchBackupRoot(home)
-  if (!existsSync(base)) {
+  const bases = patchBackupRoots(home).filter((dir) => existsSync(dir))
+  if (!bases.length) {
     return { ok: false, restored: 0, errors: [{ error: '没有可还原的补丁备份' }], backupDir: '' }
   }
-  const dirs = readdirSync(base)
-    .filter((n) => {
-      try { return statSync(join(base, n, 'files')).isDirectory() } catch { return false }
-    })
-    .sort()
-  if (!dirs.length) {
+  const all = []
+  for (const base of bases) {
+    for (const n of readdirSync(base)) {
+      const dir = join(base, n)
+      try { if (statSync(join(dir, 'files')).isDirectory()) all.push(dir) } catch { /* 不是备份目录 */ }
+    }
+  }
+  all.sort()
+  if (!all.length) {
     return { ok: false, restored: 0, errors: [{ error: '备份目录为空，无可还原内容' }], backupDir: '' }
   }
-  const latest = join(base, dirs[dirs.length - 1])
+  const latest = all[all.length - 1]
   const report = patchRestoreCore(latest, { root: opts.root || detectRoot() })
   // 关键：restored === 0 不能算成功。一个文件都没还原，说明备份空或全失败。
   const ok = report.errors.length === 0 && report.restored > 0
@@ -152,10 +132,6 @@ export function copyText(snap) {
   const limit = 7990
   if (snap.text.length <= limit) return { text: snap.text, truncated: false }
   return { text: snap.text.slice(0, limit), truncated: true }
-}
-
-export function injectSize(home) {
-  return fileBytes(injectPath(home))
 }
 
 // ── 题材分类扩展层 ──────────────────────────────────────────────

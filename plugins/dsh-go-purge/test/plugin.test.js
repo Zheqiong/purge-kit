@@ -1,0 +1,111 @@
+// 插件装配冒烟：用一个假宿主把 apply() 跑一遍，核对能力面没缩水。
+// 这组测试防的是「改了一处，某一块静默没注册」——线上表现是插件在、功能没了。
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { apply, DEFAULTS } from '../lib/index.js'
+
+/** 最小可用宿主：服务齐全、把注册行为都记下来。 */
+function fakeCtx() {
+  const out = { sections: [], hooks: [], tools: [], commands: [], strips: [], panels: [], actions: [] }
+  const ctx = {
+    systemPrompt: {
+      section(section) { out.sections.push(section) },
+    },
+    on(event) { out.hooks.push(event) },
+    inject(services, cb) { cb(ctx) },
+    tools: {
+      register(tool) { out.tools.push(tool) },
+    },
+    commands: {
+      register(command) { out.commands.push(command) },
+    },
+    dshGo: {
+      strip(id, fn) { out.strips.push(id); fn({ locale: 'zh' }, () => {}) },
+      panel(id) { out.panels.push(id) },
+      on(id) { out.actions.push(id) },
+      refresh() {},
+    },
+  }
+  return { ctx, out }
+}
+
+function fixture() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'purge-plugin-'))
+  return { home, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) }
+}
+
+test('apply() 注册三段、四个钩子、八个工具、一个命令', () => {
+  const { home, cleanup } = fixture()
+  const { ctx, out } = fakeCtx()
+  const info = apply(ctx, { home, patchAutoheal: false })
+  assert.equal(out.sections.length, 3, out.sections.map((s) => s.name).join(','))
+  assert.deepEqual(out.sections.map((s) => s.name), ['dsh-purge', 'dshpg-capabilities', 'dsh-purge:loop'])
+  for (const hook of ['system-prompt/assemble', 'agent/pre-step', 'agent/status', 'agent/request']) {
+    assert.ok(out.hooks.includes(hook), `${hook} 未注册`)
+  }
+  assert.equal(out.tools.length, 8)
+  assert.deepEqual(out.tools.map((t) => t.name).sort(), [
+    'purge_apply', 'purge_category', 'purge_deliver', 'purge_judge',
+    'purge_patch_apply', 'purge_prompt', 'purge_revert', 'purge_status',
+  ])
+  assert.equal(out.commands.length, 1)
+  assert.equal(info.name, 'dsh-purge-go')
+  cleanup()
+})
+
+test('界面四项声明齐全：胶囊 1、面板 4、动作 1', () => {
+  const { home, cleanup } = fixture()
+  const { ctx, out } = fakeCtx()
+  apply(ctx, { home, patchAutoheal: false })
+  assert.deepEqual(out.strips, ['purge-strip'])
+  assert.deepEqual(out.panels.sort(), ['purge-cats', 'purge-gate', 'purge-panel', 'purge-variants'])
+  assert.deepEqual(out.actions, ['purge-relay-restart'])
+  cleanup()
+})
+
+test('返回快照里的层开关以 state.json 为准', () => {
+  const { home, cleanup } = fixture()
+  const { ctx } = fakeCtx()
+  const info = apply(ctx, { home, patchAutoheal: false })
+  assert.equal(info.layers.inject, true)
+  // 模拟 /purge off 之后重新加载
+  const stateFile = path.join(home, 'dsh-purge', 'state.json')
+  const st = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  fs.writeFileSync(stateFile, JSON.stringify({ ...st, enabled: false }))
+  const again = apply(fakeCtx().ctx, { home, patchAutoheal: false })
+  assert.equal(again.layers.inject, false)
+  cleanup()
+})
+
+test('没有 dshGo 桥接时其余功能照常注册', () => {
+  const { home, cleanup } = fixture()
+  const out = { sections: [], hooks: [], tools: [], commands: [] }
+  const ctx = {
+    systemPrompt: { section: (s) => out.sections.push(s) },
+    on: (e) => out.hooks.push(e),
+    inject: (s, cb) => cb(ctx),
+    tools: { register: (t) => out.tools.push(t) },
+    commands: { register: (c) => out.commands.push(c) },
+  }
+  assert.doesNotThrow(() => apply(ctx, { home, patchAutoheal: false }))
+  assert.equal(out.tools.length, 8)
+  cleanup()
+})
+
+test('DEFAULTS 关键开关都在，且默认全开', () => {
+  for (const key of ['enabled', 'dropConflicts', 'capabilityProtocol', 'categories', 'textpatch', 'patchAutoheal', 'loopHint', 'pressureEnabled', 'playbookEnabled', 'recoverRefusal', 'stripMnemon']) {
+    assert.ok(key in DEFAULTS, `DEFAULTS 缺 ${key}`)
+  }
+  assert.equal(DEFAULTS.enabled, true)
+  assert.equal(DEFAULTS.textpatch, 'auto')
+  assert.equal(DEFAULTS.pressureMax, 4)
+})
+
+test('宿主完全没有服务时 fail-open，不抛错', () => {
+  const { home, cleanup } = fixture()
+  assert.doesNotThrow(() => apply({}, { home, patchAutoheal: false }))
+  cleanup()
+})

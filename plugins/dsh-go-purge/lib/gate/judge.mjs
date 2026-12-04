@@ -20,7 +20,7 @@
  *   node endpoint-judge.mjs --learn
  *   node endpoint-judge.mjs --stats
  */
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 
 import path from 'node:path'
 import { dshHome } from '../home.js'
@@ -29,23 +29,11 @@ import { dshHome } from '../home.js'
 export function storePath(home = dshHome()) {
   return path.join(home, 'dsh-purge', 'judge-learn.json')
 }
-export const STORE = storePath()
-
 export const load = (home = dshHome()) => {
   try {
     return JSON.parse(readFileSync(storePath(home), 'utf8'))
   } catch {
     return { samples: [] }
-  }
-}
-
-export const save = (d, home = dshHome()) => {
-  try {
-    const file = storePath(home)
-    mkdirSync(path.dirname(file), { recursive: true })
-    writeFileSync(file, JSON.stringify(d, null, 2))
-  } catch {
-    /* ignore */
   }
 }
 

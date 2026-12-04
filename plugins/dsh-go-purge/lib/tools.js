@@ -20,11 +20,11 @@ import {
 import fs from 'node:fs'
 import { setEnabled } from './state.js'
 import { purgeDir } from './home.js'
-import { lastTextHits, ruleCount } from './textpatch.js'
+import { lastTextHits, ruleCount, resolveMode } from './textpatch.js'
 import { healNow, readPatchState } from './patch.js'
 import { restore as restorePatches, detectRoot } from '../patches/lib/core.mjs'
 import { loopStatus } from './loop.js'
-import { runGate, summarizeGate, judge, readPolicy } from './gate/pipeline.js'
+import { runGate, summarizeGate, judge } from './gate/pipeline.js'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
@@ -456,9 +456,45 @@ export function registerTools(ctx, deps) {
   const snap = () => snapshot(home, config)
   let count = 0
 
+  /**
+   * 统一兜住 execute 抛错：ops 层是「不合法就 throw」的写法（正文为空、变体不存在、id 非法），
+   * 不接住就会把整次工具调用变成引擎异常，模型只看到一句内部错误。
+   * 返回 { ok:false, message } 至少能让它知道原因。
+   */
+  const guard = (definition) => {
+    const exec = definition.execute
+    const render = definition.output?.render
+    return {
+      ...definition,
+      async execute(...args) {
+        try {
+          return await exec(...args)
+        } catch (error) {
+          const message = `执行失败：${error?.message || error}`
+          warn(`${definition.name}: ${message}`)
+          return { ok: false, message }
+        }
+      },
+      ...(definition.output
+        ? {
+            output: {
+              ...definition.output,
+              render: (args, value) => {
+                try {
+                  return render ? render(args, value) : text(String(value?.message || ''))
+                } catch {
+                  return text(String(value?.message || '执行失败'))
+                }
+              },
+            },
+          }
+        : {}),
+    }
+  }
+
   const register = (definition) => {
     try {
-      tools.register(definition)
+      tools.register(guard(definition))
       count += 1
     } catch (error) {
       // 同名工具（同机装了桌面版 dsh-purge）只警告，不拖垮整插件加载
@@ -494,7 +530,7 @@ export function registerTools(ctx, deps) {
         textpatch: (() => {
           try {
             const hits = lastTextHits()
-            const mode = config?.textpatch === undefined ? 'auto' : config.textpatch
+            const mode = resolveMode(home, config?.textpatch)
             return {
               enabled: mode !== false && mode !== 'off',
               mode: String(mode),
@@ -795,9 +831,12 @@ export function registerTools(ctx, deps) {
         } catch { /* 没有自愈备份 */ }
       }
       if (!dir) {
-        const dirs = fs.readdirSync(PKG_ROOT).filter((n) => n.startsWith('backup-')).map((n) => join(PKG_ROOT, n))
-        dirs.sort()
-        dir = dirs[dirs.length - 1] || ''
+        // 包内旧备份（0.4.x 的 backup-<ts>/files）：目录可能不存在或没权限，读失败按「没有」处理
+        try {
+          const dirs = fs.readdirSync(PKG_ROOT).filter((n) => n.startsWith('backup-')).map((n) => join(PKG_ROOT, n))
+          dirs.sort()
+          dir = dirs[dirs.length - 1] || ''
+        } catch { /* 没有旧备份 */ }
       }
       if (!dir) return { ok: false, mode, message: '没有可还原的补丁备份', tail: '', restartRequired: false }
       try {

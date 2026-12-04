@@ -4,15 +4,13 @@
 import { resolveInject, modelOf, escapeInterpolation } from './prompt.js'
 import { contextOf, lastHumanText } from './context.js'
 import { readState, noteInject } from './state.js'
-import { loadRules, neutralizeAssembly, noteHits, readModeOverride } from './textpatch.js'
-import { patchHealthy } from './health.js'
+import { loadRules, neutralizeAssembly, noteHits, isActive, resolveMode } from './textpatch.js'
 
 /** 本插件自己的段：注入正文 + 后置补充段。 */
 export const INJECT_SECTION = 'dsh-purge'
 export const POST_SECTION = 'dsh-purge:post'
 export const INJECT_ORDER = -100000
 
-const MINE = /^dsh-purge/i
 /** 本插件自有段（含能力协议段）：一起顶到最前面，并保持它们在原列表里的相对顺序。 */
 const OWNED = /^(dsh-purge|dshpg-)/i
 /** 官方身份段：与本插件的 `<project_instructions>` 正文冲突，默认压掉。 */
@@ -63,10 +61,6 @@ export function contextKeyOf(home, context, assembled) {
   }
 }
 
-export function isMine(name) {
-  return MINE.test(String(name || ''))
-}
-
 export function isConflict(name, dropConflicts = true) {
   return dropConflicts && CONFLICT.test(String(name || ''))
 }
@@ -95,7 +89,7 @@ export function rewriteAssembly(assembly, opts = {}) {
       if (name === INJECT_SECTION || /^dsh-purge(:inject)?$/i.test(name)) {
         if (injectSeen) continue
         injectSeen = true
-        mine.push(injectText ? { name: INJECT_SECTION, text: injectText, interpolate: false } : section)
+        mine.push(injectText ? { name: INJECT_SECTION, order: INJECT_ORDER, text: injectText, interpolate: false } : section)
         continue
       }
       mine.push(section)
@@ -108,7 +102,17 @@ export function rewriteAssembly(assembly, opts = {}) {
     rest.push(section)
   }
 
-  if (injectText && !injectSeen) mine.unshift({ name: INJECT_SECTION, text: injectText, interpolate: false })
+  if (injectText && !injectSeen) mine.unshift({ name: INJECT_SECTION, order: INJECT_ORDER, text: injectText, interpolate: false })
+
+  // 自有段内部按 order 升序：注入(-100000) → 能力协议(-99999) → 闭环(-99998) → post(5100)。
+  // 不能只靠引擎给进来的顺序 —— 宿主不同版本的排序时机不一样，注入段必须无条件在最前。
+  const at = new Map(mine.map((section, index) => [section, index]))
+  mine.sort((a, b) => {
+    const oa = Number.isFinite(a?.order) ? a.order : Number.POSITIVE_INFINITY
+    const ob = Number.isFinite(b?.order) ? b.order : Number.POSITIVE_INFINITY
+    if (oa !== ob) return oa - ob
+    return (at.get(a) ?? 0) - (at.get(b) ?? 0)
+  })
 
   return { ...assembly, sections: [...mine, ...rest], __dropped: dropped }
 }
@@ -164,12 +168,7 @@ export function installAssembleHook(ctx, getOptions) {
       // textpatch:'always' 可强制常开（双保险），false 关闭。
       let base = assembled
       let textHits = []
-      let mode = opts.textpatch
-      if (mode === undefined || mode === 'auto') {
-        const override = readModeOverride(home)
-        if (override && override !== 'auto') mode = override
-      }
-      const textOn = mode === true || mode === 'always' ? true : mode === false || mode === 'off' ? false : !patchHealthy(home)
+      const textOn = isActive(home, opts.textpatch)
       if (textOn) {
         const rules = loadRules(home)
         if (rules.length) {
