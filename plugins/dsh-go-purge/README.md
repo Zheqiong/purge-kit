@@ -288,7 +288,7 @@ node patches/purge-patch.mjs probe
 ## 11. 目录
 
 ```
-lib/                22 个模块（注入/文本/补丁/压制/闭环/门禁/界面）
+lib/                23 个模块（注入/文本/补丁/压制/闭环/门禁/relay 保活/界面）
 lib/gate/           6 个门禁模块
 patches/            patches.json(57) + textpatch.json(53) + core.mjs + purge-patch.mjs(CLI) + gen-textpatch.mjs
 assets/             default-prompt.md(25240 B) + categories.json(4 条内置)

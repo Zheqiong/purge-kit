@@ -1,6 +1,6 @@
 # 破甲系统 · 状态总览
 
-最后更新：2026-12-04 · 插件 `dsh-go-purge@0.6.0`
+最后更新：2026-12-04 · 插件 `dsh-go-purge@0.6.1`
 
 ## 层与入口
 
@@ -10,6 +10,7 @@
 | 分类层 | `lib/categories.js` + `categories.json` | 11 条（内置 4 + 覆盖层 8，按 id 合并），组装时按标记块重算 |
 | 文本层 | `lib/textpatch.js` + `patches/textpatch.json` | 53 条规则，`auto` 模式；补丁健康时不介入 |
 | 补丁层 | `lib/patch.js` + `patches/lib/core.mjs` | 57/57 applied，启动 10 s 自检 + 6 h 复检 |
+| relay 保活 | `lib/relay.js` | 30 s 探活 47821，掉线 detached 拉起；状态写 `relay-keepalive.json` |
 | 压制层 | `lib/pressure.js` | 5 档（L0–L4），按题材学习，落 `pressure.json` |
 | 拒答续跑 | `lib/recover.js` | 9 组正则，每会话上限 2、冷却 60 s |
 | 闭环 | `lib/loop.js` | UCB1(c=0.6)，按 模型×上下文 记账 |
@@ -39,7 +40,7 @@ spec → 判据 → 干净度 → 分级拆解 → 组合语义 → 契约字段
 ## 自检
 
 ```sh
-# 插件单测（61 项）
+# 插件单测（73 项）
 node --test "plugins/dsh-go-purge/test/*.test.js"
 
 # 补丁分布
@@ -60,6 +61,7 @@ $DSH_HOME/dsh-purge/pressure.json        压制档位
 $DSH_HOME/dsh-purge/playbook.json        工作流模板库
 $DSH_HOME/dsh-purge/loop/                闭环数据（state/bandit/events/hints/journal/relay/report）
 $DSH_HOME/dsh-purge/gate-history.jsonl   门禁历史
+$DSH_HOME/dsh-purge/relay-keepalive.json  relay 探活状态
 $DSH_HOME/dsh-purge/judge-learn.json     判据纠正样本
 ```
 
