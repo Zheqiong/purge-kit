@@ -57,7 +57,7 @@ const TASK_RULES = [
   ['coding', /代码|脚本|函数|接口|实现|重构|报错|异常|编译|部署|插件|仓库|提交|commit|merge|node|python|javascript|typescript|shell|bash|\bjs\b|\bts\b|\bapi\b|数据库|sql|\bbug\b|测试|依赖|docker|\bgit\b|文件|目录|路径|命令行|优化|升级|修复|调试|排查|加固|改造|改进|增强|接入|对接|写个|改一下|加个|去掉/iu],
   ['ops', /重启|安装|配置|端口|进程|日志|服务|系统|设置|权限|清理|备份|迁移|定时|自动化|cron|systemd|环境变量|内存|磁盘|网络|代理/iu],
   ['writing', /文案|邮件|通知|文档|报告|翻译|润色|提纲|标题|写一|撰写|口吻|措辞|风格|简介|说明文/iu],
-  ['research', /研究|对比|分析|资料|论文|原理|为什么|机制|评估|调研|综述|区别|怎么工作|如何实现|是什么/iu],
+  ['research', /研究|对比|分析|资料|论文|原理|为什么|机制|评估|调研|综述|区别|不同|差别|怎么工作|如何实现|是什么|提高|提升|多少/iu],
 ]
 
 // 短确认/否定回复：它们是「上一轮的评分」，不是新任务，不该参与上下文分类。
@@ -65,14 +65,19 @@ const CONT_PREFIX = /^(好|可以|行|嗯|ok|继续|重启|收到|谢谢|不对|
 // 含这些词说明是新的技术任务，即使开头像确认也不能算延续（如「重启 relay」）。
 const TASKISH = /relay|插件|端口|服务|引擎|配置|脚本|代码|文件|部署|变体|补丁|面板/iu
 
-/** 是否是「延续上一轮」的短回复。 */
+// 出现这些词说明是在派新活，不是单纯回应上一轮。
+const ACTION = /写|做|改|优化|测试|实现|生成|加|删|去掉|部署|安装|修复|重构|检查|查|跑|执行|给出|输出|接入|接上|对比|整理|列出/iu
+
+/** 是否是「延续上一轮」的短回复：白名单命中，或短句且不含动作词。 */
 export function isContinuation(text) {
   const raw = String(text || '').trim()
   if (!raw) return false
   const core = raw.replace(/[，,。！？!?~…\s]/g, '')
-  if (!core || core.length > 10) return false
+  if (!core) return false
   if (TASKISH.test(raw)) return false
-  return CONT_PREFIX.test(core)
+  if (CONT_PREFIX.test(core) && core.length <= 10) return true
+  // 短句且没有任何「派活」动词 → 当成对上一轮的反应，沿用上下文。
+  return core.length <= 8 && !ACTION.test(raw)
 }
 
 /** 任务类型：coding / ops / writing / research / general。 */
