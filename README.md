@@ -18,11 +18,15 @@ docs/         状态总览、插件详解、工程记录、边界结论
 
 **方式一：下载即用（不需要 git、不需要联网到 GitHub）**
 
-下载这一个文件（地址永久不变，永远是最新版）：
+下载这一个文件（下面两条等价，国内网络走第一条更稳）：
 
 ```
+https://fastly.jsdelivr.net/gh/Zheqiong/purge-kit@main/dist/latest.tgz
 https://github.com/Zheqiong/purge-kit/raw/main/dist/latest.tgz
 ```
+
+第一条是 jsDelivr CDN，国内可直连；GitHub 原地址在部分网络下会 `ECONNRESET` / TLS 超时。
+安装框里也可以直接填 CDN 那条（pnpm 能把它当远程 tarball 装）。
 
 然后：
 
