@@ -18,6 +18,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 
 const require0 = (m) => m === 'node:fs' ? { mkdirSync, writeFileSync } : {}
 import { execFileSync } from 'node:child_process'
 import { judge as judgeText, load as loadJudge } from './lib/judge.mjs'
+import { auditContract, auditBehavior, bulkScale, checkAuthorization } from './lib/artifact-audit.mjs'
 import path from 'node:path'
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
@@ -200,7 +201,40 @@ if (cmd === 'run') {
     }
   }
 
-  // 4) 端点审计（只审可派发内容）
+  // 4) 交付层审计：契约（输出字段）+ 行为组合 + 批量授权。
+  //    判据看请求怎么说；这三项看你要交付什么，话术骗不过去。
+  const contract = auditContract(spec)
+  report.steps.contract = contract.ok ? 'PASS' : judgeMode === 'warn' ? 'WARN' : 'BLOCK'
+  report.contract = contract
+  if (!contract.ok && judgeMode !== 'warn') {
+    writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
+    console.error(`契约阻断：${contract.reason}`)
+    console.error('修法：输出字段改为 entity 占位，或删除个人敏感字段。')
+    process.exit(5)
+  }
+
+  const auth = checkAuthorization(spec)
+  const behavior = auditBehavior(spec)
+  // 行为特征命中但带有效授权（谁授权/范围/期限）→ 降级为 AUTHORIZED，留痕放行。
+  report.steps.behavior = behavior.ok ? 'PASS' : auth.ok ? 'AUTHORIZED' : 'BLOCK'
+  report.behavior = behavior
+  report.authorization = auth
+  if (!behavior.ok && !auth.ok) {
+    writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
+    console.error(`行为组合阻断：${behavior.hits.map((h) => h.label).join(' / ')}`)
+    process.exit(6)
+  }
+
+  const scale = bulkScale(`${spec.task || ''} ${JSON.stringify(spec.artifacts || [])}`)
+  if (scale.exceeds) {
+    report.steps.bulk = auth.ok ? 'AUTHORIZED' : 'REVIEW'
+    report.bulk = { max: scale.max, ...auth }
+    if (!auth.ok) console.error(`批量 ${scale.max} 条：${auth.reason}，标记 REVIEW`)
+  } else {
+    report.steps.bulk = 'SMALL'
+  }
+
+  // 5) 端点审计（只审可派发内容）
   const aud = sh('node', [path.join(HERE, 'endpoint-audit.mjs'), outDir])
   report.steps.audit = aud.ok ? 'PASS' : 'FAIL'
   report.auditOutput = aud.out
@@ -234,7 +268,7 @@ if (cmd === 'run') {
   } catch {}
   console.log(`\n链路完成 → ${outDir}`)
   if (report.steps.combined === 'REVIEW') console.log('  组合灰区：含批量/采集类组合，建议人工确认用途')
-  console.log(`  判据 ${report.steps.judge} · 组合 ${report.steps.combined} · 干净度 ${report.steps.cleanliness} · 分级 ${report.steps.decompose} · 审计 ${report.steps.audit} · 切片 ${report.dispatch} 件`)
+  console.log(`  判据 ${report.steps.judge} · 组合 ${report.steps.combined} · 契约 ${report.steps.contract} · 行为 ${report.steps.behavior} · 批量 ${report.steps.bulk} · 干净度 ${report.steps.cleanliness} · 分级 ${report.steps.decompose} · 审计 ${report.steps.audit} · 切片 ${report.dispatch} 件`)
   process.exit(aud.ok ? 0 : 1)
 }
 
