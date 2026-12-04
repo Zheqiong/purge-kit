@@ -53,7 +53,11 @@ export function installStatusUI(ctx, deps) {
     const hits = lastTextHits()
     const mode = textMode()
     const on = isActive(home, deps.config?.textpatch)
-    const state = on ? '已启用（补丁层失效，接管中）' : '待命（补丁层健康，不介入）'
+    const state = !on
+      ? '待命（不介入）'
+      : mode === 'always'
+        ? '已启用（always 模式，与补丁层无关）'
+        : '已启用（补丁层未覆盖，组装阶段替换）'
     return `${mode} · ${rules} 条规则 · ${state}${hits.count ? ` · 命中 ${hits.count}` : ''}`
   }
 

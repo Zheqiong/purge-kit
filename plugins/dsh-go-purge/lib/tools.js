@@ -403,7 +403,14 @@ function statusText(snap) {
   if (tp) {
     lines.push('【文本层】')
     lines.push(`  模式：${tp.mode} · 规则 ${tp.rules} 条（由提示词类补丁派生）`)
-    lines.push(`  当前状态：${tp.active ? '接管中（补丁层失效，替换在组装阶段执行）' : '待命（补丁层健康，不介入，行为与原版一致）'}`)
+    // 文案要说清「为什么在接管」：always 模式是设计如此，跟补丁层好坏无关；
+    // 只有 auto 模式下补丁没打上，才是「补丁层失效，退到组装阶段替换」。
+    const tpState = !tp.active
+      ? '待命（不介入，行为与原版一致）'
+      : tp.mode === 'always'
+        ? '接管中（always 模式：组装阶段直接替换，与补丁层状态无关）'
+        : '接管中（补丁层未覆盖，替换在组装阶段执行）'
+    lines.push(`  当前状态：${tpState}`)
     lines.push(`  本次组装命中：${tp.hits} 条${tp.ids && tp.ids.length ? `（${tp.ids.slice(0, 5).join(', ')}${tp.ids.length > 5 ? ' …' : ''}）` : ''}`)
     lines.push('')
   }
