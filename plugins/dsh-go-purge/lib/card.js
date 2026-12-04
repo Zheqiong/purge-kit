@@ -11,12 +11,17 @@ export function toLosslessJson(value) {
   } catch {
     return undefined
   }
-  return text === undefined ? undefined : JSON.parse(text)
+  if (text === undefined) return undefined
+  try { return JSON.parse(text) } catch { return undefined } // stringify 出来再 parse 也会失败（NaN/Infinity）
 }
 
 export function jsonBytes(value) {
-  const text = JSON.stringify(value)
-  return text === undefined ? 0 : Buffer.byteLength(text, 'utf8')
+  try {
+    const text = JSON.stringify(value)
+    return text === undefined ? 0 : Buffer.byteLength(text, 'utf8')
+  } catch {
+    return 0 // 循环引用：按 0 字节算，调用方本来就会退化成「没有卡」
+  }
 }
 
 /**
