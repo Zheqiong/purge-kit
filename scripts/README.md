@@ -2,22 +2,12 @@
 
 仓库里所有「命令行工具 + 独立进程」的脚本。插件本体在 `plugins/dsh-go-purge/`，这里的东西都不随引擎加载。
 
-## 日常用的四个
+## 日常用的两个
 
 | 脚本 | 干什么 | 什么时候用 |
 |---|---|---|
-| `purge-check.mjs`（`purge-check.sh` 是它的旧入口） | 六段自检：注入/文本/补丁/分类/relay/闭环，`--json` 给脚本用，有问题 exit 2 | 想看「现在到底什么状态」 |
-| `deploy-relay.sh` | 同步 relay 到 `/sdcard/Download/DSH-Go/` + 杀全部实例 + 重启 + 探活 | 改完 `purge-relay.mjs` 或 config |
+| `purge-check.mjs`（`purge-check.sh` 是它的旧入口） | 五段自检：注入/文本/补丁/分类/闭环，`--json` 给脚本用，有问题 exit 2 | 想看「现在到底什么状态」 |
 | `engine-restart.mjs` | 找引擎进程 → SIGTERM → SIGKILL → 等 App 自愈 → 兜底拉起；落盘本次 URL 到 `/tmp/dsh-web-url.txt` | 改完插件 lib |
-| `relay-wire.sh` | 把引擎的 LLM 出口接到 relay（写 provider baseURL） | 换线路或还原直连时 |
-
-## relay
-
-| 脚本 | 说明 |
-|---|---|
-| `purge-relay.mjs` | relay 本体：监听 47821，assistant 预填、采样只降不升、max_tokens 保底、删拒答 stop、routes 换首顺位、playbook 执行 |
-| `purge-relay.config.json` | 端口 / 上游 / routes / decode 参数 |
-| `purge-relay.test.mjs` | 22 项：mock 上游，断言上游真实收到的 body |
 
 ## 生成与数据
 

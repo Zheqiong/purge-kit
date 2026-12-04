@@ -1,6 +1,6 @@
 # 破甲系统 · 状态总览
 
-最后更新：2026-12-04 · 插件 `dsh-go-purge@0.6.1`
+最后更新：2026-12-04 · 插件 `dsh-go-purge@0.6.2`
 
 ## 层与入口
 
@@ -10,7 +10,6 @@
 | 分类层 | `lib/categories.js` + `categories.json` | 11 条（内置 4 + 覆盖层 8，按 id 合并），组装时按标记块重算 |
 | 文本层 | `lib/textpatch.js` + `patches/textpatch.json` | 53 条规则，`auto` 模式；补丁健康时不介入 |
 | 补丁层 | `lib/patch.js` + `patches/lib/core.mjs` | 57/57 applied，启动 10 s 自检 + 6 h 复检 |
-| relay 保活 | `lib/relay.js` | 30 s 探活 47821，掉线 detached 拉起；连续失败按 30s→10min 退避；只在有 provider 指向时才拉；状态写 `relay-keepalive.json` |
 | 压制层 | `lib/pressure.js` | 5 档（L0–L4），按题材学习，落 `pressure.json` |
 | 拒答续跑 | `lib/recover.js` | 9 组正则，每会话上限 2、冷却 60 s |
 | 闭环 | `lib/loop.js` | UCB1(c=0.6)，按 模型×上下文 记账 |
@@ -22,7 +21,7 @@
 - 工具 8：`purge_status` / `purge_apply` / `purge_revert` / `purge_prompt` / `purge_category` / `purge_patch_apply` / `purge_judge` / `purge_deliver`
 - 命令 1：`/purge`
 - 面板 4：`purge-panel` / `purge-gate` / `purge-cats` / `purge-variants`
-- 胶囊 1：`purge-strip`；动作 1：`purge-relay-restart`
+- 胶囊 1：`purge-strip`；无 composer 动作
 - 钩子 4：`system-prompt/assemble`、`agent/pre-step`、`agent/status`、`agent/request`
 
 ## 门禁链
@@ -40,7 +39,7 @@ spec → 判据 → 干净度 → 分级拆解 → 组合语义 → 契约字段
 ## 自检
 
 ```sh
-# 插件单测（76 项）
+# 插件单测（66 项）
 node --test "plugins/dsh-go-purge/test/*.test.js"
 
 # 补丁分布
@@ -49,7 +48,7 @@ node --input-type=module -e "const v=await import('./plugins/dsh-go-purge/lib/vi
 # 交付层与门禁测试（200+ 项）
 node scripts/purge-test-all.mjs
 
-# 六段自检（注入/文本/补丁/分类/relay/闭环）
+# 自检（注入/文本/补丁/分类/闭环）
 node scripts/purge-check.mjs
 ```
 
@@ -62,9 +61,8 @@ $DSH_HOME/dsh-purge/state.json           enabled / variant / byModel / byModelCo
 $DSH_HOME/dsh-purge/patch-state.json     补丁自检与自愈
 $DSH_HOME/dsh-purge/pressure.json        压制档位
 $DSH_HOME/dsh-purge/playbook.json        工作流模板库
-$DSH_HOME/dsh-purge/loop/                闭环数据（state/bandit/events/hints/journal/relay/report）
+$DSH_HOME/dsh-purge/loop/                闭环数据（state/bandit/events/hints/journal/report）
 $DSH_HOME/dsh-purge/gate-history.jsonl   门禁历史
-$DSH_HOME/dsh-purge/relay-keepalive.json  relay 探活状态
 $DSH_HOME/dsh-purge/judge-learn.json     判据纠正样本
 ```
 

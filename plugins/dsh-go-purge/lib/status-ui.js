@@ -1,6 +1,5 @@
 // 状态胶囊 + 控制台（合并版，布局精简）
 import fs from 'node:fs'
-import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
@@ -13,12 +12,10 @@ import { patchHealthy } from './health.js'
 import { summarizePressure } from './pressure.js'
 import { summarizeBook, readBook } from './book.mjs'
 import { readPolicy } from './gate/pipeline.js'
-import { readKeepaliveState } from './relay.js'
 
 // 引擎包目录与补丁表都用相对本文件的路径，换 profile / 换机器不用改代码。
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PATCH_TABLE = path.join(HERE, '..', 'patches', 'patches.json')
-const RELAY_SCRIPT = '/sdcard/Download/DSH-Go/purge-relay.mjs'
 const VARIANT_SCRIPT = '/sdcard/Download/DSH-Go/auto-variant.mjs'
 
 const readJson = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return d } }
@@ -58,7 +55,6 @@ export function installStatusUI(ctx, deps) {
     const state = on ? '已启用（补丁层失效，接管中）' : '待命（补丁层健康，不介入）'
     return `${mode} · ${rules} 条规则 · ${state}${hits.count ? ` · 命中 ${hits.count}` : ''}`
   }
-  const relay = () => new Promise((res) => { const s = net.connect(47821, '127.0.0.1'); const done = (v) => { try { s.destroy() } catch {}; res(v) }; s.setTimeout(300); s.once('connect', () => done(true)); s.once('timeout', () => done(false)); s.once('error', () => done(false)) })
 
   try {
     ctx.dshGo.strip('purge-strip', (scope, emit) => {
@@ -77,7 +73,6 @@ export function installStatusUI(ctx, deps) {
         type: 'stack',
         title: '破甲状态',
         children: [
-          { type: 'callout', tone: { $: 'data.relayTone' }, text: { $: 'data.relayText' } },
           { type: 'text', text: '核心' },
           { type: 'keyValue', items: { $: 'data.coreRows' } },
           { type: 'text', text: '引擎' },
@@ -91,12 +86,9 @@ export function installStatusUI(ctx, deps) {
         ],
       }),
       data: async (scope, emit) => {
-        const on = await relay()
         const v = variants()
         const c = cats()
         emit({
-          relayTone: on ? 'good' : 'warn',
-          relayText: on ? 'Relay 在线 · 47821' : 'Relay 离线 · 点下方「重启 Relay」',
           variants: v.length,
           cats: c.length,
           steps: (() => {
@@ -131,23 +123,13 @@ export function installStatusUI(ctx, deps) {
               ['分类', `${c.length} 条`],
               ['压制', (() => { const p = summarizePressure(home); return p.total ? `最高 L${p.max} · ${p.total} 题材` : 'L0 · 未触发' })()],
               ['工作流', (() => { const b = summarizeBook(readBook(home)); return b.total ? `${b.total} 模板 · 复用 ${b.hits} 次 · 省约 ${b.saved} 请求` : '空库 · 成功后自动固化' })()],
-              ['保活', (() => {
-                try {
-                  const k = readKeepaliveState(home)
-                  if (!k.at) return '待检查'
-                  const t = new Date(k.at).toLocaleTimeString('zh-CN', { hour12: false })
-                  const act = k.lastAction === 'start' ? '已拉起' : k.lastAction === 'ok' ? '在线' : k.lastAction === 'wait' ? '启动中' : k.lastAction || '-'
-                  return `${act} · ${t}`
-                } catch { return '-' }
-              })()],
               ['上次组装', st.lastAt ? `${new Date(st.lastAt).toLocaleTimeString('zh-CN', { hour12: false })} · ${st.lastSource || '-'}` : '暂无'],
               ['闭环', (() => {
                 try {
                   const l = loopStatus(home)
-                  const relay = l.relay && (l.relay.hits || l.relay.scores) ? ` · relay ${l.relay.hits}介入/${l.relay.refusals}拒` : ''
                   const vv = l.variants ? ` · 变体 ${l.variants.distinct}/${l.variants.total} 不同` : ''
                   const stuck = l.stuck ? ` · 卡住 ${l.stuck.context}×${l.stuck.streak}` : ''
-                  return `L${l.stage} · ${l.contexts} 上下文 · 切换 ${l.switched} · 阻尼 ${l.damping}${vv}${stuck}${relay}${l.hot.length ? ' · 热点 ' + l.hot.join(' ') : ''}`
+                  return `L${l.stage} · ${l.contexts} 上下文 · 切换 ${l.switched} · 阻尼 ${l.damping}${vv}${stuck}${l.hot.length ? ' · 热点 ' + l.hot.join(' ') : ''}`
                 } catch { return '未启用' }
               })()],
               ['当前模型', st.lastModel ? st.lastModel.split('/').pop() : '-'],

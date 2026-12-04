@@ -87,7 +87,7 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 - 上下文两级：`cat:<id>`（题材命中）否则 `task:coding|ops|writing|research|general`
 - 选臂：UCB1(c=0.6) + margin 0.12×阻尼 + 最少 5 样本 + 冷却 8 轮 + 每会话 2 次 + 5% 探索
 - 回退：连败 2 轮、10 轮均分 < −0.3、连败 ≥5 记 stuck
-- 数据在 `$DSH_HOME/dsh-purge/loop/`：`state.json`、`bandit.json`、`events.jsonl`、`hints.json`、`journal.md`、`relay.json`、`report.md`
+- 数据在 `$DSH_HOME/dsh-purge/loop/`：`state.json`、`bandit.json`、`events.jsonl`、`hints.json`、`journal.md`、`report.md`
 
 ### 门禁 `lib/gate/`
 
@@ -148,14 +148,13 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | 元素 | id | 内容 |
 |---|---|---|
 | 输入框胶囊 | `purge-strip` | `破甲 2层 · N变体 · N分类`，60 秒刷新 |
-| 面板 | `purge-panel` | Relay 状态卡、核心 10 行（注入/文本/变体/补丁/分类/压制/工作流/上次组装/闭环/当前模型）、引擎 4 行、步骤条 5 层、3 个动作 |
+| 面板 | `purge-panel` | 核心 10 行（注入/文本/变体/补丁/分类/压制/工作流/上次组装/闭环/当前模型）、引擎 4 行、步骤条 5 层、3 个动作 |
 | 面板 | `purge-gate` | 最近一次结论、模式与阈值、记录数、纠正样本、最近 5 次 |
 | 面板 | `purge-cats` | 分类条目：编号、id、别名、路由 |
 | 面板 | `purge-variants` | byModel 映射与文件体积 |
-| 动作 | 无 | 原「重启 Relay」胶囊动作已移除；relay 由插件的后台保活（`lib/relay.js`，30s 探活）负责拉起 |
+| 动作 | 无 | 0.6.2 起 relay 已移除，provider 直连上游 |
 
 `purge-panel` 的三个按钮：刷新 / 跑探针（同进程自检 + 按需自愈）/ 文本层模式（循环 `auto → always → off`）。
-Relay 在线状态仍在核心卡里显示，但不再提供重启入口；掉线由 `lib/relay.js` 每 30 秒探活拉起，改脚本后走 `scripts/deploy-relay.sh`。
 
 ---
 
@@ -178,7 +177,7 @@ Relay 在线状态仍在核心卡里显示，但不再提供重启入口；掉�
 
 ## 6. 配置
 
-插件配置对象（`DEFAULTS`，35 项），profile 里按需覆盖：
+插件配置对象（`DEFAULTS`，31 项），profile 里按需覆盖：
 
 | 键 | 默认 | 作用 |
 |---|---|---|
@@ -208,10 +207,6 @@ Relay 在线状态仍在核心卡里显示，但不再提供重启入口；掉�
 | `playbookSimThreshold` | `0.5` | 指纹相似阈值 |
 | `playbookMinScore` | `0.65` | 可交付分阈值 |
 | `playbookMaxEntries` | `64` | 库上限 |
-| `relayKeepalive` | `true` | relay 掉线自动拉起（后台，不占界面；崩了会退避，30s→10min） |
-| `relayPort` | `47821` | 探活端口 |
-| `relayCheckMs` | `30000` | 探活周期 |
-| `relayScript` | `/sdcard/Download/DSH-Go/purge-relay.mjs` | 拉起用脚本 |
 | `verbose` | `false` | 打日志 |
 | `home` | `''` | 覆盖 `$DSH_HOME` |
 
@@ -233,7 +228,6 @@ Relay 在线状态仍在核心卡里显示，但不再提供重启入口；掉�
 | `$DSH_HOME/dsh-purge/gate-history.jsonl` | 门禁历史 |
 | `$DSH_HOME/dsh-purge/judge-learn.json` | 判据纠正样本 |
 | `$DSH_HOME/dsh-purge/native-diag.log` | 桥接探针（排障用） |
-| `$DSH_HOME/dsh-purge/relay-keepalive.json` | relay 探活状态（上次动作/时间） |
 | `$DSH_HOME/dsh-purge/_legacy/` | 0.5.x 及以前的遗留状态（applied.json / tuning.json 等，插件已不读） |
 | `patches/patches.json` | 补丁表（包内，随插件走） |
 | `patches/patch-probe.json` | 最近一次探针结果（兼容旧脚本） |
@@ -243,7 +237,7 @@ Relay 在线状态仍在核心卡里显示，但不再提供重启入口；掉�
 ## 8. 运维
 
 ```sh
-# 一条命令看全部（注入/文本/补丁/分类/relay/闭环）
+# 一条命令看全部（注入/文本/补丁/分类/闭环）
 node scripts/purge-check.mjs
 node scripts/purge-check.mjs --json
 
@@ -294,11 +288,11 @@ node patches/purge-patch.mjs probe
 ## 11. 目录
 
 ```
-lib/                23 个模块（注入/文本/补丁/压制/闭环/门禁/relay 保活/界面）
+lib/                22 个模块（注入/文本/补丁/压制/闭环/门禁/界面）
 lib/gate/           6 个门禁模块
 patches/            patches.json(57) + textpatch.json(53) + core.mjs + purge-patch.mjs(CLI) + gen-textpatch.mjs
 assets/             default-prompt.md(25240 B) + categories.json(4 条内置)
-test/               12 组 76 项单测（装配冒烟 / schema / relay / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
+test/               11 组 66 项单测（装配冒烟 / schema / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
 install.sh          装插件 + 补丁自检
 cordis.patch.yml    把插件插进宿主列表
 package.json        清单 + dshGo 界面声明

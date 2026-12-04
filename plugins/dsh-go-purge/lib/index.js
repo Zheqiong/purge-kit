@@ -15,7 +15,6 @@ import { installAssembleHook, INJECT_SECTION, INJECT_ORDER, POST_SECTION } from 
 import { registerTools } from './tools.js'
 import { registerCommands } from './commands.js'
 import { probeBridge, diagLog } from './native.js'
-import { installRelayKeepalive, RELAY_DEFAULTS, readKeepaliveState } from './relay.js'
 import { installStatusUI } from './status-ui.js'
 
 import { installRecover, RECOVER_DEFAULTS } from './recover.js'
@@ -74,11 +73,6 @@ export const DEFAULTS = {
   pressureEnabled: true,
   pressureMax: 4,
   pressureDecayAfter: PRESSURE_DEFAULTS.pressureDecayAfter,
-  // relay 保活：只在后台探活拉起，不占界面（用户已要求去掉界面按钮）。
-  relayKeepalive: true,
-  relayPort: RELAY_DEFAULTS.relayPort,
-  relayCheckMs: RELAY_DEFAULTS.relayCheckMs,
-  relayScript: RELAY_DEFAULTS.relayScript,
   // 工作流复用：成功交付的骨架固化成模板，下次同类任务直接复用。
   playbookEnabled: true,
   playbookSimThreshold: BOOK_DEFAULTS.simThreshold,
@@ -315,13 +309,6 @@ export function apply(ctx, config = {}) {
   }
 
   // 补丁层：收进插件生命周期。自动自愈是「引擎升级把补丁冲掉」的唯一兜底。
-  let relayKeep = null
-  try {
-    relayKeep = installRelayKeepalive({ home, warn, config: cfg })
-  } catch (error) {
-    warn(`relay 保活未启动：${error?.message || error}`)
-  }
-
   let patcher = null
   try {
     patcher = installPatchHeal(ctx, {
@@ -354,7 +341,7 @@ export function apply(ctx, config = {}) {
     warn(`工作流复用未接管：${error?.message || error}`)
   }
 
-  const deps = { home, config: cfg, warn, patcher, pressure, playbook, relayKeep }
+  const deps = { home, config: cfg, warn, patcher, pressure, playbook }
 
   if (cfg.tools !== false) {
     try {
@@ -386,7 +373,6 @@ export function apply(ctx, config = {}) {
     recover,
     loop: loop ? loop.status() : null,
     pressure: pressure ? summarizePressure(home) : null,
-    relayKeepalive: relayKeep ? { enabled: relayKeep.enabled, state: readKeepaliveState(home) } : null,
     // 两层破甲的统一快照：注入（含文本层）+ 补丁
     layers: {
       // 以 state.json 为准：/purge off 之后返回值也要说关了，不能只看配置
