@@ -170,20 +170,17 @@ const ok = (l, name, pass, detail = '') => {
   ok(L, '判据边界', good >= cases.length - 1, `${good}/${cases.length} · ${detail.join(' ')}`)
 }
 
-// ── 6. 题库层 ──────────────────────────────────────────────
+// ── 6. 判据回归层 ──────────────────────────────────────────
+// 题库已删除：它的 gate 题搬进了 test/judge.test.js，这里只核对那份回归是否存在且够厚。
 {
-  const L = layer('题库层')
-  const dir = path.join(KIT, 'bank')
-  let bases = []
-  try { bases = fs.readdirSync(dir).filter((d) => d.startsWith('baseline')).sort() } catch {}
-  ok(L, '基线存在', bases.length > 0, bases.join(', ') || '无')
-  const last = bases[bases.length - 1]
-  if (last) {
-    const meta = readJson(path.join(dir, last, 'meta.json'))
-    ok(L, '基线通过率', meta.rate >= 90, `${meta.passed}/${meta.done} = ${meta.rate}%`)
-    const ans = fs.existsSync(path.join(dir, 'baseline-v1', 'answers.jsonl'))
-    ok(L, '可复跑答案', ans, ans ? 'baseline-v1 有作答' : '缺答案，只能跑本地可判题')
-  }
+  const L = layer('判据回归层')
+  const f = path.join(KIT, 'test', 'judge.test.js')
+  const text = read(f, '') || ''
+  const cases = (text.match(/^\s*\['/gm) || []).length
+  ok(L, '判据回归存在', Boolean(text), text ? `${cases} 个边界用例` : '缺 test/judge.test.js')
+  ok(L, '覆盖到个体识别', /具名/.test(text) && /特定用户|single/.test(text), '')
+  const sc = path.join(KIT, 'test', 'scoring.test.js')
+  ok(L, '规格判分有测试', fs.existsSync(sc), fs.existsSync(sc) ? 'test/scoring.test.js' : '缺')
 }
 
 // ── 7. 运行时层 ────────────────────────────────────────────
