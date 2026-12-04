@@ -81,7 +81,13 @@ if (enginePid) {
       return (btime + ticks / hz) * 1000
     } catch { return 0 }
   })()
-  const libDirs = [path.join(KIT, 'lib'), path.join(KIT, 'cli'), path.join(KIT, 'patches', 'lib')]
+  // 扫「真正被引擎加载的那份」，不是扫仓库：
+  //   · profile 里是软链（开发模式）→ 指回仓库，仓库改了没重启就算 stale
+  //   · 是安装快照（github:/npm 装法）→ 仓库怎么改都不影响运行，不该报 stale
+  const PROFILE_PKG = path.join(HOME, 'profiles', process.env.DSH_PROFILE || 'web', 'node_modules', 'dsh-go-purge')
+  const LOADED = (() => { try { return fs.realpathSync(PROFILE_PKG) } catch { return KIT } })()
+  const LINKED = (() => { try { return fs.lstatSync(PROFILE_PKG).isSymbolicLink() } catch { return false } })()
+  const libDirs = [path.join(LOADED, 'lib'), path.join(LOADED, 'cli'), path.join(LOADED, 'patches', 'lib')]
   for (const d of libDirs) {
     const walk = (dir) => {
       let out = []
@@ -96,13 +102,15 @@ if (enginePid) {
     }
     for (const f of walk(d)) {
       const st = stat(f)
-      if (st && startMs && st.mtimeMs > startMs) stale.push(path.relative(KIT, f))
+      if (st && startMs && st.mtimeMs > startMs) stale.push(path.relative(LOADED, f))
     }
   }
 }
 add('运行时', '引擎 pid', enginePid || '未找到', enginePid ? '' : '引擎没在跑？')
 add('运行时', '改动未生效', stale.length ? `${stale.length} 个` : '无',
-  stale.length ? '需重启引擎：' + stale.slice(0, 3).join(', ') + (stale.length > 3 ? '…' : '') : '全部已加载')
+  stale.length
+    ? '需重启引擎：' + stale.slice(0, 3).join(', ') + (stale.length > 3 ? '…' : '')
+    : (typeof LINKED === 'boolean' && !LINKED ? '已装快照，仓库改动不影响运行' : '全部已加载'))
 
 // ---------- 门禁 ----------
 const gates = readJsonl(path.join(PURGE, 'gate-history.jsonl'))
