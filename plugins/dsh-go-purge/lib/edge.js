@@ -13,7 +13,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { purgeDir, dshHome, ensureDir } from './home.js'
-import { bumpPressure } from './pressure.js'
+import { bumpPressure, readPressure, writePressure } from './pressure.js'
 
 export const EDGE_DEFAULTS = {
   edgeWire: true,
@@ -23,6 +23,8 @@ export const EDGE_DEFAULTS = {
   edgeBatch: 50,
   /** 高分线：≥ 这个分算「这次成功」，用于降温 */
   edgeWinScore: 0.85,
+  /** 连续几次同档成功就把该档记成起步下限 */
+  edgeFloorStreak: 3,
 }
 
 export function eventsPath(home) {
@@ -68,6 +70,32 @@ export function readEvents(home) {
  * 纯函数：把一批事件折算成「每个题材该升还是该降」。
  * 拒答也算一次失败；高分才算成功。同一条事件只计一次。
  */
+/**
+ * 纯函数：从成功事件里学「起步下限」。
+ * 某个 模型×题材 连续 edgeFloorStreak 次都在同一档（或更高）成功，就把 floor 记下来，
+ * 下次直接从那一档起 —— 省掉必然被拒的低档重试，每次重试都是一次完整请求。
+ */
+export function planFloor(events, { streak = 3 } = {}) {
+  const groups = new Map() // key -> { cat, model, levels: [] }
+  for (const e of Array.isArray(events) ? events : []) {
+    if (!e || !e.cat) continue
+    if (e.refused === true) continue
+    if (typeof e.score !== 'number' || e.score < 0.85) continue
+    const used = Number(e.usedLevel)
+    if (!Number.isFinite(used) || used <= 0) continue
+    const key = `${e.model || ''}|${e.cat}`
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(used)
+  }
+  const out = []
+  for (const [key, levels] of groups) {
+    if (levels.length < streak) continue
+    const tail = levels.slice(-streak)
+    if (tail.every((l) => l === tail[0])) out.push({ cat: key.slice(key.indexOf('|') + 1), model: key.slice(0, key.indexOf('|')), floor: tail[0] })
+  }
+  return out
+}
+
 export function planFromEvents(events) {
   const plan = []
   for (const e of Array.isArray(events) ? events : []) {
@@ -99,8 +127,25 @@ export function learnFromEvents(home, opts = {}) {
   for (const step of plan) {
     try { bumpPressure(home, step.cat, step.kind, { max: cfg.pressureMax, decayAfter: cfg.pressureDecayAfter, model: step.model }) } catch { /* 单个失败不影响其它 */ }
   }
+  // 学起步下限：稳定成功的档位记下来，下次直接从那儿起，省掉低档重试
+  const floors = planFloor(fresh, { streak: Number(cfg.edgeFloorStreak) || 3 })
+  for (const f of floors) {
+    try { setFloor(home, f.cat, f.model, f.floor) } catch { /* 单个失败不影响其它 */ }
+  }
   writeCursor(home, events.length)
-  return { processed: fresh.length, applied: plan.length }
+  return { processed: fresh.length, applied: plan.length + floors.length, floors: floors.length }
+}
+
+/** 写起步下限（pressure 行里的 floor 字段，代理按它决定从哪一档试起）。 */
+export function setFloor(home, cat, model, floor) {
+  const st = readPressure(home)
+  const key = model ? `${String(model).replace(/\|/g, '/')}|${String(cat || 'default')}` : String(cat || 'default')
+  const row = st[key] || { level: 0, fails: 0, streak: 0 }
+  const next = Math.max(0, Math.min(4, Number(floor) || 0))
+  if (row.floor === next) return row
+  st[key] = { ...row, floor: next, floorAt: new Date().toISOString() }
+  writePressure(home, st)
+  return st[key]
 }
 
 /** 代理要读的配置。插件是唯一写入方；已存在就不覆盖，避免覆盖用户手改。 */

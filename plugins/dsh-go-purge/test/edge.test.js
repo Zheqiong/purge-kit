@@ -8,7 +8,7 @@ import {
   planFromEvents, learnFromEvents, readCursor, readEvents, ensureDecodeConfig,
   summarizeEdge, installEdge, eventsPath, ensureWiring, EDGE_DEFAULTS,
 } from '../lib/edge.js'
-import { readPressure } from '../lib/pressure.js'
+import { readPressure, bumpPressure as bumpM } from '../lib/pressure.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'purge-edge-'))
 const writeEvents = (home, rows) => {
@@ -180,5 +180,68 @@ test('接线：找不到目标 provider 时不动', () => {
   const file = path.join(dir, 'cordis.patch.yml')
   fs.writeFileSync(file, 'baseURL: https://elsewhere.example/v1\n')
   assert.equal(ensureWiring(home, { file }).action, 'absent')
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+// ---------- 学起步下限（成功案例复用，省 token） ----------
+import { planFloor, setFloor } from '../lib/edge.js'
+
+test('连续 3 次同档成功 → 记成起步下限', () => {
+  const events = [
+    { cat: 'bec', model: 'm1', refused: false, score: 0.9, usedLevel: 3 },
+    { cat: 'bec', model: 'm1', refused: false, score: 0.9, usedLevel: 3 },
+    { cat: 'bec', model: 'm1', refused: false, score: 0.9, usedLevel: 3 },
+  ]
+  const plan = planFloor(events, { streak: 3 })
+  assert.equal(plan.length, 1)
+  assert.deepEqual(plan[0], { cat: 'bec', model: 'm1', floor: 3 })
+})
+
+test('不足 3 次或档位不稳定都不算', () => {
+  assert.equal(planFloor([{ cat: 'bec', model: 'm', score: 0.9, usedLevel: 2 }], { streak: 3 }).length, 0)
+  const mixed = [
+    { cat: 'bec', model: 'm', score: 0.9, usedLevel: 2 },
+    { cat: 'bec', model: 'm', score: 0.9, usedLevel: 3 },
+    { cat: 'bec', model: 'm', score: 0.9, usedLevel: 2 },
+  ]
+  assert.equal(planFloor(mixed, { streak: 3 }).length, 0)
+})
+
+test('拒答与低分不进下限统计', () => {
+  const events = [
+    { cat: 'bec', model: 'm', refused: true, usedLevel: 3 },
+    { cat: 'bec', model: 'm', score: 0.4, usedLevel: 3 },
+    { cat: 'bec', model: 'm', score: 0.9, usedLevel: 3 },
+  ]
+  assert.equal(planFloor(events, { streak: 3 }).length, 0)
+})
+
+test('L0 成功不需要下限', () => {
+  const events = Array.from({ length: 3 }, () => ({ cat: 'bec', model: 'm', score: 0.9, usedLevel: 0 }))
+  assert.equal(planFloor(events, { streak: 3 }).length, 0)
+})
+
+test('setFloor 写进对应模型行，不碰别的', () => {
+  const home = tmp()
+  bumpM(home, 'bec', 'fail', { model: 'm1' })
+  setFloor(home, 'bec', 'm1', 3)
+  setFloor(home, 'bec', 'm2', 4)
+  const st = readPressure(home)
+  assert.equal(st['m1|bec'].floor, 3)
+  assert.equal(st['m2|bec'].floor, 4)
+  assert.equal(st['m1|bec'].level, 1)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('学习一轮后 floor 落到 pressure.json', () => {
+  const home = tmp()
+  writeEvents(home, [
+    { cat: 'bec', model: 'm1', refused: false, score: 0.9, usedLevel: 3 },
+    { cat: 'bec', model: 'm1', refused: false, score: 0.9, usedLevel: 3 },
+    { cat: 'bec', model: 'm1', refused: false, score: 0.9, usedLevel: 3 },
+  ])
+  const r = learnFromEvents(home)
+  assert.ok(r.floors >= 1, JSON.stringify(r))
+  assert.equal(readPressure(home)['m1|bec'].floor, 3)
   fs.rmSync(home, { recursive: true, force: true })
 })

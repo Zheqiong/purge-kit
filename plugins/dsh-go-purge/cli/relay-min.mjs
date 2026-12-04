@@ -61,6 +61,14 @@ function categoryOf(text) {
 
 const LADDER = [null, { t: 0.62, max: 4096 }, { t: 0.55, max: 6144 }, { t: 0.48, max: 8192 }, { t: 0.40, max: 8192 }]
 
+/** 学到的起步下限：该模型×题材上次压到第几档才成功（插件写进 pressure.json 的 floor）。 */
+function floorOf(cat, model) {
+  const st = pressure()
+  const key = model ? `${String(model).replace(/\|/g, '/')}|${cat}` : cat
+  const row = st[key] || st[cat]
+  return Math.max(0, Math.min(4, Number(row?.floor) || 0))
+}
+
 /** 档位：优先取「模型|题材」，没有再退回题材级（与插件 pressure.levelOf 同口径）。 */
 function levelOf(cat, model) {
   const st = pressure()
@@ -224,11 +232,14 @@ const server = http.createServer(async (req, res) => {
       body = tighten(body, level)
     }
 
+    const model = body.model
     // 重试不用换模型：模型固定用客户端给的，每次重试把档位往上抬一档。
-    // 档位链：起始 level → level+1 → … 到 4 为止，最多 maxTries 次。
+    // 起步档位取「学到的下限 floor」（该模型×题材上次压到第几档才成功），没有就从当前 level 起。
+    // 这样省掉必然被拒的低档重试 —— 每次重试都是一次完整请求，直接省 token。
     const maxTries = Math.max(1, Math.min(Number(c.maxTries) || 4, 5))
+    const startLevel = Math.max(level, floorOf(cat, model))
     const steps = []
-    for (let i = 0; i < maxTries; i += 1) steps.push(Math.min(4, level + i))
+    for (let i = 0; i < maxTries; i += 1) steps.push(Math.min(4, startLevel + i))
 
     // 非敏感或流式：直接透传（流式必须字节直通，不能解析）
     // 无论是否介入都记一行：否则「日志只有启动行」时无法判断代理到底有没有在工作。
@@ -256,12 +267,11 @@ const server = http.createServer(async (req, res) => {
 
     // 非流式敏感：换模型重试，打分取最优
     let best = null
-    const model = body.model
     for (let i = 0; i < steps.length; i++) {
       const lv = steps[i]
       tried.push(lv)
-      // 每次重试都在同一模型上再压一档（只收紧不放松）
-      const attemptBody = i === 0 ? body : tighten(body, lv)
+      // 每次都在同一模型上按本档位再收紧一次（tighten 只取 min，不会放松已压好的值）
+      const attemptBody = tighten(body, lv)
       let up
       try {
         up = await callUpstream(attemptBody, { signal: req.signal, auth: clientAuth })
@@ -286,7 +296,9 @@ const server = http.createServer(async (req, res) => {
         continue
       }
       const score = deliverableScore(content)
-      if (!best || score > best.score) best = { score, json, model, level: lv }
+      const usage = json?.usage || {}
+      const tokens = (Number(usage.prompt_tokens) || 0) + (Number(usage.completion_tokens) || 0)
+      if (!best || score > best.score) best = { score, json, model, level: lv, tokens }
       if (score >= 0.85) break
     }
 
@@ -304,6 +316,7 @@ const server = http.createServer(async (req, res) => {
       at: new Date().toISOString(), cat, level, stream: false,
       model: best.model, prefilled, dropped, tries: tried.length,
       usedLevel: best.level,
+      tokens: best.tokens || 0,
       score: Number(best.score.toFixed(3)), refused: false,
     })
   })

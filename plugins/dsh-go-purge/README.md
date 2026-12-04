@@ -156,6 +156,14 @@ temperature / top_p / max_tokens 只允许经 `tighten()` 修改：前者取 min
 
 题材级（`"bec"`）保留作**冷启动先验**：新模型第一次遇到这个题材时借它作为起点，之后各记各的，互不影响。
 
+**起步下限（省 token 的关键）**：某个 模型×题材 连续 3 次都在同一档成功，就把该档记成 `floor`：
+
+```json
+"ywd/nvidia/nemotron-3.5-bolt-e4b|bec": { "level": 2, "floor": 3, "floorAt": "..." }
+```
+
+`relay-min` 重试链从 `max(level, floor)` 起，而不是从 L1 起 —— **省掉的每一次重试都是一整个请求**。
+
 ### 压制层 `lib/pressure.js`
 
 题材命中时改本次请求的 generation 配置，档位只收紧不放松：

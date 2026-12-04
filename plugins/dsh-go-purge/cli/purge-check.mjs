@@ -91,7 +91,13 @@ const edge = summarizeEdge(HOME)
       if (c.includes('relay-min.mjs') && !c.includes('bash')) { alive = true; break }
     }
   } catch { alive = false }
-  console.log(`[边缘  ] 代理 ${alive ? '在线' : '未运行'} · provider ${wired ? '已接代理' : '直连'} · 事件 ${edge.events}（待消费 ${edge.pending}）· 均分 ${edge.avg}`)
+  const floors = (() => {
+    try {
+      const st = JSON.parse(fs.readFileSync(path.join(HOME, 'dsh-purge', 'pressure.json'), 'utf8'))
+      return Object.entries(st).filter(([, v]) => v && Number(v.floor) > 0).length
+    } catch { return 0 }
+  })()
+  console.log(`[边缘  ] 代理 ${alive ? '在线' : '未运行'} · provider ${wired ? '已接代理' : '直连'} · 事件 ${edge.events}（待消费 ${edge.pending}）· 均分 ${edge.avg} · 起步下限 ${floors} 条`)
   if (!wired && alive) console.log('         ⚠ 代理在跑但 provider 直连：请求不经过代理，改写不生效')
 }
 const req = summarizeRows(HOME)
