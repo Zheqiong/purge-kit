@@ -25,9 +25,23 @@ test('事件折算：拒答算失败，高分算成功，低分不参与', () =>
     null,
   ])
   assert.deepEqual(plan, [
-    { cat: 'bec', kind: 'fail', score: null },
-    { cat: 'bec', kind: 'win', score: 0.9 },
+    { cat: 'bec', kind: 'fail', score: null, model: '' },
+    { cat: 'bec', kind: 'win', score: 0.9, model: '' },
   ])
+})
+
+test('不同模型分别记档位', () => {
+  const home = tmp()
+  writeEvents(home, [
+    { cat: 'bec', refused: true, model: 'stubborn' },
+    { cat: 'bec', refused: true, model: 'stubborn' },
+    { cat: 'bec', refused: true, model: 'obedient' },
+  ])
+  learnFromEvents(home)
+  const st = readPressure(home)
+  assert.equal(st['stubborn|bec'].level, 2)
+  assert.equal(st['obedient|bec'].level, 1)
+  fs.rmSync(home, { recursive: true, force: true })
 })
 
 test('学习后档位按拒答上调', () => {

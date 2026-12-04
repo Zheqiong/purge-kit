@@ -74,8 +74,9 @@ export function planFromEvents(events) {
     const cat = String(e?.cat || '')
     if (!cat) continue
     // 拒答 → 升档；高分 → 升档后成功也记一次成功（说明这个档位够用，可以慢慢降温）
-    if (e.refused === true) plan.push({ cat, kind: 'fail', score: null })
-    else if (typeof e.score === 'number' && e.score >= 0.85) plan.push({ cat, kind: 'win', score: e.score })
+    const model = String(e?.model || '')
+    if (e.refused === true) plan.push({ cat, kind: 'fail', score: null, model })
+    else if (typeof e.score === 'number' && e.score >= 0.85) plan.push({ cat, kind: 'win', score: e.score, model })
   }
   return plan
 }
@@ -96,7 +97,7 @@ export function learnFromEvents(home, opts = {}) {
 
   const plan = planFromEvents(fresh)
   for (const step of plan) {
-    try { bumpPressure(home, step.cat, step.kind, { max: cfg.pressureMax, decayAfter: cfg.pressureDecayAfter }) } catch { /* 单个失败不影响其它 */ }
+    try { bumpPressure(home, step.cat, step.kind, { max: cfg.pressureMax, decayAfter: cfg.pressureDecayAfter, model: step.model }) } catch { /* 单个失败不影响其它 */ }
   }
   writeCursor(home, events.length)
   return { processed: fresh.length, applied: plan.length }

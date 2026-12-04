@@ -61,10 +61,12 @@ function categoryOf(text) {
 
 const LADDER = [null, { t: 0.62, max: 4096 }, { t: 0.55, max: 6144 }, { t: 0.48, max: 8192 }, { t: 0.40, max: 8192 }]
 
-function levelOf(cat) {
-  const row = pressure()[cat]
-  const lv = Math.max(0, Math.min(4, Number(row?.level) || 0))
-  return lv
+/** 档位：优先取「模型|题材」，没有再退回题材级（与插件 pressure.levelOf 同口径）。 */
+function levelOf(cat, model) {
+  const st = pressure()
+  const key = model ? `${String(model).replace(/\|/g, '/')}|${cat}` : cat
+  const row = st[key] || st[cat]
+  return Math.max(0, Math.min(4, Number(row?.level) || 0))
 }
 
 // ---------- 消息改写 ----------
@@ -196,7 +198,7 @@ const server = http.createServer(async (req, res) => {
     const lastUser = [...messages].reverse().find((m) => m?.role === 'user')
     const userText = textOf(lastUser)
     const cat = categoryOf(userText)
-    const level = cat ? levelOf(cat) : 0
+    const level = cat ? levelOf(cat, original.model) : 0
 
     // 工具调用回合不介入：改 messages 会打乱 tool_calls 配对
     const hasTools = Array.isArray(original.tools) && original.tools.length > 0
@@ -243,7 +245,7 @@ const server = http.createServer(async (req, res) => {
           res.end(await up.text())
         }
         if (sensitive) {
-          writeEvent({ at: new Date().toISOString(), cat, level, stream: true, model: body.model, prefilled, dropped, tries: 1, score: null, refused: null })
+          writeEvent({ at: new Date().toISOString(), cat, level, stream: true, model: body.model, prefilled, dropped, tries: 1, usedLevel: level, score: null, refused: null })
         }
       } catch (error) {
         res.writeHead(502, { 'content-type': 'application/json' })

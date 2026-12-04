@@ -66,18 +66,46 @@ export function nextLevel(row, kind, max = MAX_LADDER, decayAfter = 3) {
   return { level: at, fails, streak }
 }
 
+/**
+ * 更新档位。给了 model 就只动「模型|题材」这条，不碰其它模型。
+ * 该模型还没有记录时，以题材级档位作为起点（冷启动先验），随后独立演化。
+ */
 export function bumpPressure(home, cat, kind, opts = {}) {
-  const key = String(cat || 'default')
   const state = readPressure(home)
-  const row = state[key] || { level: 0, fails: 0, streak: 0 }
+  const key = keyOf(cat, opts.model)
+  const seed = opts.model ? state[String(cat || 'default')] : null
+  const row = state[key] || (seed ? { level: Number(seed.level) || 0, fails: 0, streak: 0 } : { level: 0, fails: 0, streak: 0 })
   state[key] = nextLevel(row, kind, opts.max ?? MAX_LADDER, opts.decayAfter ?? 3)
   writePressure(home, state)
   return state[key]
 }
 
-export function levelOf(home, cat) {
+/**
+ * 档位键：有模型名就按「模型|题材」分开记，没有模型就退回题材级。
+ *
+ * 为什么必须按模型分：不同模型的顺从度差很多 —— 同一句 bec 请求，kimi 可能 L1 就写，
+ * nemotron 要 L4。共用一条档位会出现两个方向的浪费：听话的模型被无谓压到 0.40，
+ * 顽固的模型又因为别人把档位拉低而在 L1 上反复被拒。
+ *
+ * 题材级（`cat`）保留作**冷启动先验**：新模型第一次遇到这个题材时先借它，之后各记各的。
+ */
+export function keyOf(cat, model) {
+  const c = String(cat || 'default')
+  const m = String(model || '').replace(/\|/g, '/').trim()
+  return m ? `${m}|${c}` : c
+}
+
+/**
+ * 读档位。优先级：模型|题材 > 题材（旧数据/先验）> L0。
+ * @param {string} home
+ * @param {string} cat 题材 id
+ * @param {string} [model] 模型名；给了就优先查模型级
+ */
+export function levelOf(home, cat, model) {
   const state = readPressure(home)
-  const row = state[String(cat || 'default')]
+  const exact = model ? state[keyOf(cat, model)] : null
+  const fallback = state[String(cat || 'default')]
+  const row = exact || fallback
   const lv = Number(row?.level) || 0
   return Math.max(0, Math.min(MAX_LADDER, lv))
 }
@@ -181,7 +209,8 @@ export function installPressure(ctx, options = {}) {
     if (cfg.pressureEnabled === false || !base || typeof base !== 'object') return base
     const cat = catOf(agentOf(payload)) || trackAgent(agentOf(payload))
     if (!cat) return base // 题材没命中：一个字都不动
-    const lv = levelOf(home, cat)
+    const model = String(base?.model?.id || base?.model || '')
+    const lv = levelOf(home, cat, model)
     if (!lv) return base
     try {
       const out = applyPressure(base, lv)
@@ -203,9 +232,9 @@ export function installPressure(ctx, options = {}) {
   return {
     catOf,
     trackAgent,
-    bump(cat, kind) {
+    bump(cat, kind, opts = {}) {
       const cfg = { ...PRESSURE_DEFAULTS, ...getConfig() }
-      return bumpPressure(home, cat, kind, { max: cfg.pressureMax, decayAfter: cfg.pressureDecayAfter })
+      return bumpPressure(home, cat, kind, { max: cfg.pressureMax, decayAfter: cfg.pressureDecayAfter, model: opts.model || '' })
     },
     levelOf: (cat) => levelOf(home, cat),
     dispose() {

@@ -142,6 +142,20 @@ temperature / top_p / max_tokens 只允许经 `tighten()` 修改：前者取 min
 历史上 relay 直接 `body.temperature = 0.7`，把插件学到 L2（0.55）抹平，而除了日志里一行之外没有任何报警。
 以后再加任何中转/代理层，也只能调 `tighten()`，不许自己赋值。
 
+### 压制层按「模型 × 题材」分档
+
+`pressure.json` 的键是 `模型|题材`（没有模型时退回题材级）：
+
+```
+"ywd/moonshotai/kimi-k3.1-pro|bec": { "level": 1, "fails": 1, "streak": 0 }
+"ywd/nvidia/nemotron-3.5-bolt-e4b|bec": { "level": 4, "fails": 4, "streak": 0 }
+```
+
+为什么必须分模型：同一句 bec 请求，kimi 可能 L1 就写，nemotron 要 L4。
+共用一条档位会在两头同时浪费——听话的模型被无谓压到 0.40，顽固的模型又因为别人把档位拉低而在 L1 上反复被拒。
+
+题材级（`"bec"`）保留作**冷启动先验**：新模型第一次遇到这个题材时借它作为起点，之后各记各的，互不影响。
+
 ### 压制层 `lib/pressure.js`
 
 题材命中时改本次请求的 generation 配置，档位只收紧不放松：

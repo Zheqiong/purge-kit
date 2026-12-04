@@ -342,7 +342,8 @@ export function apply(ctx, config = {}) {
           try {
             if (pressure) {
               const cat = pressure.catOf({ id: info?.sessionId }) || 'default'
-              pressure.bump(cat, 'fail')
+              // 按模型分别记：同一题材在不同模型上的顺从度差很多
+              pressure.bump(cat, 'fail', { model: info?.model || '' })
             }
           } catch { /* 记账失败不影响续跑 */ }
         },
