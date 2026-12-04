@@ -168,7 +168,8 @@ export function matchCategory(text, categories) {
  *  · agent/request（waterfall）—— 请求前按题材档位下调 temperature / 抬 maxTokens。
  */
 /** 取 agent 的事件列表（宿主差异都在这里兜住）。 */
-function eventsOfAgent(agent) {
+function eventsOfAgent(agent, host = null) {
+  if (host && typeof host.eventsOf === 'function') return host.eventsOf(agent)
   try {
     const sess = agent?.session
     return typeof sess?.snapshotEvents === 'function' ? sess.snapshotEvents() || [] : sess?.events || []
@@ -189,12 +190,19 @@ function eventsOfAgent(agent) {
  * @param {object} agent
  * @param {Array|object} categories 分类表（数组或 { entries } 都行）
  */
-export function detectTopic(agent, categories) {
-  return matchCategory(lastHumanText(eventsOfAgent(agent)), categories)
+export function detectTopic(agent, categories, host = null) {
+  return matchCategory(lastHumanText(eventsOfAgent(agent, host)), categories)
 }
 
 export function installPressure(ctx, options = {}) {
-  if (!ctx || typeof ctx.on !== 'function') return null
+  // 宿主适配层：给了 host 就走映射，没给则保持原来的直接 ctx.on 行为
+  const host = options.host && typeof options.host.on === 'function' ? options.host : null
+  const register = (kind, fn, extra) => (host ? host.on(kind, fn, extra) : (() => {
+    try { ctx.on(kind, fn, extra); return true } catch { return false }
+  })())
+  if (!ctx || typeof ctx.on !== 'function') {
+    if (!host) return null
+  }
   const home = String(options.home || '')
   const warn = typeof options.warn === 'function' ? options.warn : () => {}
   const getConfig = typeof options.getConfig === 'function' ? options.getConfig : () => PRESSURE_DEFAULTS
@@ -209,7 +217,7 @@ export function installPressure(ctx, options = {}) {
     const id = idOf(agent)
     if (!id) return ''
     // 判定逻辑抽到 detectTopic：这里只负责「记住结果」，不拥有判定权
-    const cat = detectTopic(agent, getCategories())
+    const cat = detectTopic(agent, getCategories(), host)
     if (cat) {
       bySession.set(id, cat)
       while (bySession.size > CAP) bySession.delete(bySession.keys().next().value)
@@ -223,7 +231,7 @@ export function installPressure(ctx, options = {}) {
   }
 
   try {
-    ctx.on('agent/status', (payload) => {
+    register('status', (payload) => {
       const agent = agentOf(payload)
       if (!agent) return
       try {
@@ -261,7 +269,7 @@ export function installPressure(ctx, options = {}) {
   }
 
   try {
-    ctx.on('agent/request', handler)
+    register('request', handler)
   } catch (error) {
     warn(`压制未接管 agent/request：${error?.message || error}`)
     return null
