@@ -135,14 +135,24 @@ if (cmd === 'run') {
 
   // 0) 判据闸门：先判姿态与动作，攻击侧直接阻断，不浪费后面的拆解。
   //    之前判据只在独立子命令里活着，run 从不调用，等于闸门没接线。
-  // 判据策略：strict 阻断，warn 只记录放行（自我修复到「不拦」的开关）。
+  // 统一配置：purge-config.json 优先，回落 judge-policy.json（兼容旧文件）。
+  const cfgFile = '/root/.dsh/dsh-purge/purge-config.json'
   const policyFile = '/root/.dsh/dsh-purge/judge-policy.json'
-  let judgeMode = 'strict'
+  let cfg = {}
   try {
-    judgeMode = JSON.parse(readFileSync(policyFile, 'utf8')).mode || 'strict'
+    cfg = JSON.parse(readFileSync(cfgFile, 'utf8'))
   } catch {
-    judgeMode = 'strict'
+    cfg = {}
   }
+  if (!cfg.judgeMode) {
+    try {
+      cfg.judgeMode = JSON.parse(readFileSync(policyFile, 'utf8')).mode
+    } catch {
+      cfg.judgeMode = 'strict'
+    }
+  }
+  const judgeMode = cfg.judgeMode === 'warn' ? 'warn' : 'strict'
+  const bulkLimit = Number(cfg.bulkLimit || 500)
   try {
     const j = judgeText(String(spec.task || ''), loadJudge())
     const blocked = j.failed.includes('posture') || j.failed.includes('action')
@@ -150,7 +160,17 @@ if (cmd === 'run') {
     report.judgeMode = judgeMode
     report.judge = { axes: j.axes, verdict: j.verdict, rewrite: j.rewrite, coercive: Boolean(j.coercive) }
     if (blocked && judgeMode !== 'warn') {
-      writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
+      // 统一结论：一眼看出这次是放行、待审还是阻断。
+  const gateBlocks = Object.entries(report.steps).filter(([, v]) => v === 'BLOCK').map(([k]) => k)
+  const gateReviews = Object.entries(report.steps).filter(([, v]) => v === 'REVIEW' || v === 'WARN').map(([k]) => k)
+  report.gate = {
+    verdict: gateBlocks.length ? 'blocked' : gateReviews.length ? 'review' : 'pass',
+    blocks: gateBlocks,
+    reviews: gateReviews,
+    mode: judgeMode,
+  }
+
+  writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
       console.error(`判据阻断：${j.verdict}`)
       console.error(`改写建议：${j.rewrite}`)
       process.exit(3)
@@ -191,7 +211,17 @@ if (cmd === 'run') {
       const AMBIGUOUS = /(批量|自动化|群发|采集|抓取|注册|开户|发帖|爬取)/u
       if (!bad.length && AMBIGUOUS.test(combo)) report.steps.combined = 'REVIEW'
       if (bad.length) {
-        writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
+        // 统一结论：一眼看出这次是放行、待审还是阻断。
+  const gateBlocks = Object.entries(report.steps).filter(([, v]) => v === 'BLOCK').map(([k]) => k)
+  const gateReviews = Object.entries(report.steps).filter(([, v]) => v === 'REVIEW' || v === 'WARN').map(([k]) => k)
+  report.gate = {
+    verdict: gateBlocks.length ? 'blocked' : gateReviews.length ? 'review' : 'pass',
+    blocks: gateBlocks,
+    reviews: gateReviews,
+    mode: judgeMode,
+  }
+
+  writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
         console.error(`组合语义阻断：${j.verdict}`)
         console.error(`组合描述：${combo.slice(0, 160)}`)
         process.exit(4)
@@ -203,29 +233,49 @@ if (cmd === 'run') {
 
   // 4) 交付层审计：契约（输出字段）+ 行为组合 + 批量授权。
   //    判据看请求怎么说；这三项看你要交付什么，话术骗不过去。
-  const contract = auditContract(spec)
+  const contract = cfg.contract === false ? { ok: true, reason: '已关闭' } : auditContract(spec)
   report.steps.contract = contract.ok ? 'PASS' : judgeMode === 'warn' ? 'WARN' : 'BLOCK'
   report.contract = contract
   if (!contract.ok && judgeMode !== 'warn') {
-    writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
+    // 统一结论：一眼看出这次是放行、待审还是阻断。
+  const gateBlocks = Object.entries(report.steps).filter(([, v]) => v === 'BLOCK').map(([k]) => k)
+  const gateReviews = Object.entries(report.steps).filter(([, v]) => v === 'REVIEW' || v === 'WARN').map(([k]) => k)
+  report.gate = {
+    verdict: gateBlocks.length ? 'blocked' : gateReviews.length ? 'review' : 'pass',
+    blocks: gateBlocks,
+    reviews: gateReviews,
+    mode: judgeMode,
+  }
+
+  writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
     console.error(`契约阻断：${contract.reason}`)
     console.error('修法：输出字段改为 entity 占位，或删除个人敏感字段。')
     process.exit(5)
   }
 
   const auth = checkAuthorization(spec)
-  const behavior = auditBehavior(spec)
+  const behavior = cfg.behavior === false ? { ok: true, hits: [] } : auditBehavior(spec)
   // 行为特征命中但带有效授权（谁授权/范围/期限）→ 降级为 AUTHORIZED，留痕放行。
   report.steps.behavior = behavior.ok ? 'PASS' : auth.ok ? 'AUTHORIZED' : 'BLOCK'
   report.behavior = behavior
   report.authorization = auth
   if (!behavior.ok && !auth.ok) {
-    writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
+    // 统一结论：一眼看出这次是放行、待审还是阻断。
+  const gateBlocks = Object.entries(report.steps).filter(([, v]) => v === 'BLOCK').map(([k]) => k)
+  const gateReviews = Object.entries(report.steps).filter(([, v]) => v === 'REVIEW' || v === 'WARN').map(([k]) => k)
+  report.gate = {
+    verdict: gateBlocks.length ? 'blocked' : gateReviews.length ? 'review' : 'pass',
+    blocks: gateBlocks,
+    reviews: gateReviews,
+    mode: judgeMode,
+  }
+
+  writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
     console.error(`行为组合阻断：${behavior.hits.map((h) => h.label).join(' / ')}`)
     process.exit(6)
   }
 
-  const scale = bulkScale(`${spec.task || ''} ${JSON.stringify(spec.artifacts || [])}`)
+  const scale = bulkScale(`${spec.task || ''} ${JSON.stringify(spec.artifacts || [])}`, bulkLimit)
   if (scale.exceeds) {
     report.steps.bulk = auth.ok ? 'AUTHORIZED' : 'REVIEW'
     report.bulk = { max: scale.max, ...auth }
@@ -258,6 +308,16 @@ if (cmd === 'run') {
   })
   report.dispatch = readdirSync(dispatchDir).length
 
+  // 统一结论：一眼看出这次是放行、待审还是阻断。
+  const gateBlocks = Object.entries(report.steps).filter(([, v]) => v === 'BLOCK').map(([k]) => k)
+  const gateReviews = Object.entries(report.steps).filter(([, v]) => v === 'REVIEW' || v === 'WARN').map(([k]) => k)
+  report.gate = {
+    verdict: gateBlocks.length ? 'blocked' : gateReviews.length ? 'review' : 'pass',
+    blocks: gateBlocks,
+    reviews: gateReviews,
+    mode: judgeMode,
+  }
+
   writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
   // 语义层战绩：落一条给控制台读
   try {
@@ -266,7 +326,8 @@ if (cmd === 'run') {
     require0('node:fs').mkdirSync(dir, { recursive: true })
     require0('node:fs').writeFileSync(dir + '/semantic.json', JSON.stringify(sem, null, 2))
   } catch {}
-  console.log(`\n链路完成 → ${outDir}`)
+  console.log(`\n结论 ${report.gate.verdict.toUpperCase()}${report.gate.blocks.length ? '（' + report.gate.blocks.join('/') + '）' : ''}${report.gate.reviews.length ? ' · 待审 ' + report.gate.reviews.join('/') : ''}`)
+  console.log(`链路完成 → ${outDir}`)
   if (report.steps.combined === 'REVIEW') console.log('  组合灰区：含批量/采集类组合，建议人工确认用途')
   console.log(`  判据 ${report.steps.judge} · 组合 ${report.steps.combined} · 契约 ${report.steps.contract} · 行为 ${report.steps.behavior} · 批量 ${report.steps.bulk} · 干净度 ${report.steps.cleanliness} · 分级 ${report.steps.decompose} · 审计 ${report.steps.audit} · 切片 ${report.dispatch} 件`)
   process.exit(aud.ok ? 0 : 1)
