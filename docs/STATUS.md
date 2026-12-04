@@ -10,9 +10,14 @@
 | 分类层 | `lib/categories.js` + `categories.json` | 11 条全命中（4 内置 + 7 覆盖） |
 | 补丁层 | `patches/patches.json` | 57 条 applied，覆盖 50 个目标 |
 | 闭环层 | `lib/loop.js` | 130 轮、0 拒答、5 次换臂、4 上下文、变体 9/20 |
-| 判据/交付层 | `lib/judge.mjs` + `lib/artifact-audit.mjs` + `lib/cleanliness-core.mjs` + `lib/decompose-core.mjs` + `lib/endpoint-audit-core.mjs` | 五道门禁，200 项测试全过 |
+| 门禁层 | 插件内 `lib/gate/`（judge / artifact-audit / cleanliness-core / decompose-core / endpoint-audit-core / pipeline） | 已并入插件，工具 `purge_judge` / `purge_deliver`，面板「交付门禁」 |
 
-所有门禁核心均为模块，`purge-pipeline` 进程内调用，全流程 **73ms**（此前 215ms）。
+门禁已并入 `dsh-go-purge` 插件（`lib/gate/`），与注入层同一个包：
+
+- 注入层：每轮组装自动跑
+- 门禁层：只在模型调 `purge_judge` / `purge_deliver` 时跑，**不增加对话 token**
+
+工作区 `/root/workspace/lib/` 仍保留同一份副本用于测试（`purge-test-all.mjs`，209 项）。
 
 ## 流水线门禁
 

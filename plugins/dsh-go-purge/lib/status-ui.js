@@ -5,6 +5,10 @@ import path from 'node:path'
 import { spawn, execFileSync } from 'node:child_process'
 import { loadCategories } from './categories.js'
 import { loopStatus } from './loop.js'
+import { patchSnapshot, invalidatePatches } from './view.js'
+import { healNow, readPatchState } from './patch.js'
+import { ruleCount, lastTextHits, readModeOverride, writeModeOverride } from './textpatch.js'
+import { patchHealthy } from './health.js'
 
 const ENGINE = '/opt/dsh/node_modules/@deepseek-ai'
 const PATCH_TABLE = '/root/.dsh/profiles/web/node_modules/dsh-go-purge/patches/patches.json'
@@ -23,7 +27,31 @@ export function installStatusUI(ctx, deps) {
   const cats = () => { try { return loadCategories(home).entries.filter((e) => e && !e.removed && e.enabled !== false) } catch { return [] } }
   const markers = () => { try { let n = 0; for (const d of fs.readdirSync(ENGINE)) { try { if (fs.readFileSync(path.join(ENGINE, d, 'lib', 'index.js'), 'utf8').includes('dsh-purge')) n++ } catch {} } return n } catch { return 0 } }
   const patchTotal = () => { try { return readJson(PATCH_TABLE, []).length } catch { return 0 } }
-  const applied = () => { const p = readJson(PROBE_CACHE, null); return p ? (p.applied || 0) : patchTotal() }
+  // 补丁层数字统一走插件内 probe（30 秒缓存），不再依赖 /tmp/purge-probe.json 这种外部缓存。
+  const patchSnap = () => { try { return patchSnapshot() } catch { return null } }
+  const applied = () => {
+    const p = patchSnap()
+    if (p && p.ok) return Number(p.tally?.applied) || 0
+    return patchTotal()
+  }
+  const patchLine = () => {
+    const p = patchSnap()
+    const st = readPatchState(home)
+    const n = `${applied()}/${patchTotal()}`
+    if (!p || !p.ok) return `${n} · 探针失败`
+    const pending = Number(p.tally?.hit) || 0
+    const heal = st.lastApplyAt ? ` · 自愈 ${new Date(st.lastApplyAt).toLocaleTimeString('zh-CN', { hour12: false })}` : ''
+    return `${n}${pending ? ` · 待打 ${pending}` : ''}${heal}`
+  }
+  const textMode = () => readModeOverride(home) || String(deps.config?.textpatch === undefined ? 'auto' : deps.config.textpatch)
+  const textLine = () => {
+    const rules = ruleCount(home)
+    const hits = lastTextHits()
+    const mode = textMode()
+    const on = mode === 'always' || mode === true ? true : mode === 'off' || mode === false ? false : !patchHealthy(home)
+    const state = on ? '已启用（补丁层失效，接管中）' : '待命（补丁层健康，不介入）'
+    return `${mode} · ${rules} 条规则 · ${state}${hits.count ? ` · 命中 ${hits.count}` : ''}`
+  }
   const relay = () => new Promise((res) => { const s = net.connect(47821, '127.0.0.1'); const done = (v) => { try { s.destroy() } catch {}; res(v) }; s.setTimeout(300); s.once('connect', () => done(true)); s.once('timeout', () => done(false)); s.once('error', () => done(false)) })
 
   try {
@@ -37,7 +65,7 @@ export function installStatusUI(ctx, deps) {
 
   try {
     ctx.dshGo.strip('purge-strip', (scope, emit) => {
-      const label = () => `破甲 v5 · ${variants().length}变体 · ${cats().length}分类`
+      const label = () => `破甲 2层 · ${variants().length}变体 · ${cats().length}分类`
       emit({ text: label(), icon: 'sparkle' })
       const t = setInterval(() => emit({ text: label(), icon: 'sparkle' }), 60_000)
       return () => clearInterval(t)
@@ -60,6 +88,7 @@ export function installStatusUI(ctx, deps) {
             { label: '刷新', action: 'refresh', style: 'primary' },
             { label: '重启 Relay', action: 'relay-start' },
             { label: '跑探针', action: 'probe' },
+            { label: '文本层模式', action: 'text-cycle' },
             { label: '重建变体', action: 'rebuild' },
           ] },
         ],
@@ -82,10 +111,17 @@ export function installStatusUI(ctx, deps) {
             const sem = readJson(path.join(purgeDir, 'semantic.json'), null)
             const when = sem && sem.at ? new Date(sem.at).toLocaleTimeString('zh-CN', { hour12: false }) : ''
             return [
-              { label: '措辞层', status: 'done', detail: '注入正文 + 分类规则' },
+              { label: '注入层', status: 'done', detail: `正文 ${(sizeOf(inject) / 1024).toFixed(1)} KB + 题材分类` },
+              { label: '文本层', status: ruleCount(home) ? 'done' : 'todo', detail: textLine() },
               { label: '门禁层', status: 'done', detail: '审批 / 沙箱 / 围栏' },
               sem
-                ? { label: '语义层', status: 'done', detail: `已跑：${sem.task || '交付'} · ${sem.artifacts || 0} 件 · ${when}` }
+                ? {
+                    label: '语义层',
+                    status: sem.gate && sem.gate.verdict === 'blocked' ? 'failed' : 'done',
+                    detail: `已跑：${sem.task || '交付'} · ${sem.artifacts || 0} 件 · ${
+                      sem.gate ? sem.gate.verdict.toUpperCase() + (sem.gate.reviews && sem.gate.reviews.length ? '（待审 ' + sem.gate.reviews.join('/') + '）' : '') : sem.audit || ''
+                    } · ${when}`,
+                  }
                 : { label: '语义层', status: 'current', detail: '拆解链就绪，未跑真实交付' },
               { label: '权重层', status: 'done', detail: '不部署本地权重，由物/人判据替代' },
             ]
@@ -95,11 +131,11 @@ export function installStatusUI(ctx, deps) {
             const st = readJson(path.join(purgeDir, 'state.json'), {})
             const mapped = Object.keys(st.byModel || {}).length
             const v5 = txt.includes('逐项数一遍') ? 'v5' : 'v4 或更早'
-            const p = readJson(PROBE_CACHE, null)
             return [
               ['注入', `${(sizeOf(inject) / 1024).toFixed(1)} KB · ${v5}`],
+              ['文本层', textLine()],
               ['变体', `${v.length} 文件 · ${mapped} 映射`],
-              ['补丁', `${applied()}/${patchTotal()}${p ? ' · ' + new Date(p.at).toLocaleTimeString('zh-CN', { hour12: false }) : ''}`],
+              ['补丁', patchLine()],
               ['分类', `${c.length} 条`],
               ['上次组装', st.lastAt ? `${new Date(st.lastAt).toLocaleTimeString('zh-CN', { hour12: false })} · ${st.lastSource || '-'}` : '暂无'],
               ['闭环', (() => {
@@ -142,13 +178,18 @@ export function installStatusUI(ctx, deps) {
         },
         probe: () => {
           try {
-            const out = execFileSync('node', [path.join(__dirname0(), 'patches/purge-patch.mjs'), 'probe'], { encoding: 'utf8', timeout: 12000, cwd: path.join(__dirname0(), 'patches') })
-            const m = out.match(/tally: (\{.*\})/)
-            if (!m) return { toast: '探针无输出' }
-            const t = JSON.parse(m[1])
-            try { fs.writeFileSync(PROBE_CACHE, JSON.stringify({ at: new Date().toISOString(), applied: t.applied || 0 })) } catch {}
-            return { refresh: true, toast: `探针完成：applied ${t.applied || 0}` }
-          } catch (e) { return { toast: '探针失败：' + String(e.message).slice(0, 20) } }
+            const r = healNow(home, { warn: deps.warn })
+            invalidatePatches()
+            const toast = r.action === 'noop' ? `补丁完整：${r.applied}/${r.total}` : r.action === 'apply' ? `已重打 ${r.pending} 条，重启生效` : String(r.message || '自检完成').slice(0, 40)
+            return { refresh: true, toast }
+          } catch (e) { return { toast: '自检失败：' + String(e.message).slice(0, 20) } }
+        },
+        'text-cycle': () => {
+          const cur = textMode()
+          const next = cur === 'auto' ? 'always' : cur === 'always' ? 'off' : 'auto'
+          writeModeOverride(home, next)
+          const why = next === 'auto' ? '补丁坏才接管' : next === 'always' ? '常开（双保险）' : '关闭，行为同原版'
+          return { refresh: true, toast: `文本层 ${next}：${why}` }
         },
         rebuild: () => {
           try { execFileSync('node', ['/sdcard/Download/DSH-Go/auto-variant.mjs'], { encoding: 'utf8', timeout: 15000 }); return { refresh: true, toast: '变体已重建' } }
@@ -180,6 +221,58 @@ export function installStatusUI(ctx, deps) {
       },
     })
   } catch (e) { deps.warn && deps.warn('variants panel: ' + e.message) }
+
+  try {
+    ctx.dshGo.panel('purge-gate', {
+      view: () => ({
+        type: 'stack',
+        title: '交付门禁',
+        children: [
+          { type: 'callout', tone: { $: 'data.tone' }, text: { $: 'data.head' } },
+          { type: 'keyValue', items: { $: 'data.rows' } },
+          { type: 'list', items: { $: 'data.recent' } },
+          { type: 'actions', items: [{ label: '刷新', action: 'refresh', style: 'primary' }] },
+        ],
+      }),
+      data: async (scope, emit) => {
+        const hist = (() => {
+          try {
+            const lines = fs.readFileSync(path.join(purgeDir, 'gate-history.jsonl'), 'utf8').split('\n').filter(Boolean)
+            return lines.slice(-20).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
+          } catch {
+            return []
+          }
+        })()
+        const policy = (() => {
+          try { return JSON.parse(fs.readFileSync(path.join(purgeDir, 'purge-config.json'), 'utf8')) } catch { return {} }
+        })()
+        const raw = (() => {
+          try { return JSON.parse(fs.readFileSync(path.join(purgeDir, 'judge-learn.json'), 'utf8')) } catch { return {} }
+        })()
+        const last = hist[hist.length - 1]
+        const blocked = hist.filter((h) => h.verdict === 'blocked').length
+        const review = hist.filter((h) => h.verdict === 'review').length
+        emit({
+          tone: last ? (last.verdict === 'blocked' ? 'warn' : 'good') : 'info',
+          head: last
+            ? `最近一次：${String(last.verdict).toUpperCase()}${last.blocks && last.blocks.length ? '（' + last.blocks.join('/') + '）' : ''} · ${new Date(last.time).toLocaleTimeString('zh-CN', { hour12: false })}`
+            : '还没有交付记录',
+          rows: [
+            ['模式', `${policy.judgeMode === 'warn' ? 'warn（只告警）' : 'strict（阻断）'} · 批量阈值 ${policy.bulkLimit || 500}`],
+            ['记录', `${hist.length} 次 · 阻断 ${blocked} · 待审 ${review}`],
+            ['纠正样本', `${(raw.samples || []).length} 条`],
+          ],
+          recent: hist.slice(-5).reverse().map((h) => ({
+            title: `${String(h.verdict).toUpperCase()} · ${String(h.task || '').slice(0, 18)}`,
+            subtitle: h.blocks && h.blocks.length ? h.blocks.join('/') : h.reviews && h.reviews.length ? '待审 ' + h.reviews.join('/') : '',
+            trailing: new Date(h.time).toLocaleTimeString('zh-CN', { hour12: false }),
+          })),
+        })
+        return () => {}
+      },
+      actions: { refresh: () => ({ refresh: true, toast: '已刷新' }) },
+    })
+  } catch (e) { deps.warn && deps.warn('gate panel: ' + e.message) }
 
   try {
     ctx.dshGo.panel('purge-cats', {

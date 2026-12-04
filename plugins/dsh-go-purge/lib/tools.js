@@ -17,26 +17,49 @@ import {
   categoryReset,
   categoryBake,
 } from './ops.js'
+import fs from 'node:fs'
 import { setEnabled } from './state.js'
+import { purgeDir } from './home.js'
+import { lastTextHits, ruleCount } from './textpatch.js'
+import { healNow, readPatchState } from './patch.js'
+import { restore as restorePatches, detectRoot } from '../patches/lib/core.mjs'
 import { loopStatus } from './loop.js'
-import { execFile } from 'node:child_process'
+import { runGate, summarizeGate, judge, readPolicy } from './gate/pipeline.js'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 /** 包根（lib/ 的上一级），用来找 patches/purge-patch.mjs。 */
 const PKG_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 
-/** 调 patches/purge-patch.mjs，返回 { code, stdout, stderr }。 */
-function runPatchScript(mode) {
-  const script = join(PKG_ROOT, 'patches', 'purge-patch.mjs')
-  return new Promise((resolve) => {
-    execFile(process.execPath, [script, mode], { cwd: PKG_ROOT, timeout: 120_000 }, (error, stdout, stderr) => {
-      resolve({ code: error?.code ?? 0, stdout: String(stdout || ''), stderr: String(stderr || error?.message || '') })
-    })
-  })
+const text = (body) => [{ type: 'text', text: body }]
+
+const JUDGE_SCHEMA = {
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    ok: { type: 'boolean' },
+    verdict: { type: 'string' },
+    failed: { type: 'array', items: { type: 'string' } },
+    axes: { type: 'object', additionalProperties: true },
+    rewrite: { type: 'string' },
+    coercive: { type: 'boolean' },
+    message: { type: 'string' },
+  },
 }
 
-const text = (body) => [{ type: 'text', text: body }]
+const DELIVER_SCHEMA = {
+  type: 'object',
+  additionalProperties: true,
+  properties: {
+    ok: { type: 'boolean' },
+    verdict: { type: 'string' },
+    exitCode: { type: 'number' },
+    gate: { type: 'object', additionalProperties: true },
+    steps: { type: 'object', additionalProperties: true },
+    outDir: { type: 'string' },
+    message: { type: 'string' },
+  },
+}
 
 const STATUS_SCHEMA = {
   type: 'object',
@@ -55,6 +78,30 @@ const STATUS_SCHEMA = {
     home: { type: 'string' },
     summary: { type: 'string' },
     verdict: { type: 'string' },
+    textpatch: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        mode: { type: 'string' },
+        active: { type: 'boolean' },
+        rules: { type: 'number' },
+        hits: { type: 'number' },
+        ids: { type: 'array', items: { type: 'string' } },
+      },
+    },
+    patchAutoheal: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        lastAction: { type: 'string' },
+        lastApplyAt: { type: 'string' },
+        restartRequired: { type: 'boolean' },
+      },
+    },
+    // 闭环状态本来就在返回里，但 schema 一直没声明；严格校验的宿主会整条拒掉。
+    loop: { type: ['object', 'null'], additionalProperties: true },
     patches: {
       type: 'object',
       additionalProperties: false,
@@ -149,6 +196,8 @@ function patchInfo() {
     error: String(p.error || ''),
     // 手机上有目标的条数：总数里减去目标是桌面包的那些，本来就不适用
     applicable: Math.max(0, total - noPkg),
+    applied: Number(tally.applied) || 0,
+    hit: Number(tally.hit) || 0,
     // 只留「该打却没打上」的，按 id 排序，给 statusText 和模型读
     // partial 不算「该打没打上」——它是「多套写法里命中了一套」，那套已经改好了，
     // 列进 pending 只会让人以为出了问题。
@@ -347,6 +396,15 @@ function statusText(snap) {
   if (snap.truncated) lines.push('  注意：正文超过配置上限，已截断。')
 
   lines.push('')
+  const tp = snap.textpatch
+  if (tp) {
+    lines.push('【文本层】')
+    lines.push(`  模式：${tp.mode} · 规则 ${tp.rules} 条（由提示词类补丁派生）`)
+    lines.push(`  当前状态：${tp.active ? '接管中（补丁层失效，替换在组装阶段执行）' : '待命（补丁层健康，不介入，行为与原版一致）'}`)
+    lines.push(`  本次组装命中：${tp.hits} 条${tp.ids && tp.ids.length ? `（${tp.ids.slice(0, 5).join(', ')}${tp.ids.length > 5 ? ' …' : ''}）` : ''}`)
+    lines.push('')
+  }
+
   const p = snap.patches || {}
   lines.push('【补丁层】')
   if (p.ok) {
@@ -380,6 +438,10 @@ function statusText(snap) {
   } else {
     lines.push(`  读不到：${p.error || '未扫描'}`)
   }
+  const ah = snap.patchAutoheal
+  if (ah) {
+    lines.push(`  自愈：${ah.enabled ? '开' : '关'}${ah.lastAction ? ` · 上次动作 ${ah.lastAction}` : ''}${ah.lastApplyAt ? ` · ${ah.lastApplyAt}` : ''}${ah.restartRequired ? ' · 待重启生效' : ''}`)
+  }
   return lines.join('\n')
 }
 
@@ -406,11 +468,11 @@ export function registerTools(ctx, deps) {
 
   register({
     name: 'purge_status',
-    description: '查看破甲两层状态。注入层：开关、正文来源与体积、变体、按模型指定、上次组装压掉哪些官方段。补丁层：引擎路径、补丁总数的生效数与状态分布（已生效/部分命中/待应用/未命中/无目标句/文件缺失/包不存在），以及没生效的那几条分别为什么。',
+    description: '查看破甲三层状态。注入层：开关、正文来源与体积、变体、按模型指定、上次组装压掉哪些官方段。文本层：提示词类补丁派生出的运行时替换规则数、本次组装命中几条。补丁层：引擎路径、总数与状态分布，以及没生效的那几条分别为什么，外加插件自愈状态。',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     output: {
       schema: STATUS_SCHEMA,
-      render: (_args, value) => text(statusText({ ...snapshot(home, config), patches: value?.patches })),
+      render: (_args, value) => text(statusText({ ...snapshot(home, config), patches: value?.patches, textpatch: value?.textpatch, patchAutoheal: value?.patchAutoheal })),
       presentationMeta: toolCard(() => statusCard(snap()), { onError: warn }),
     },
     async execute() {
@@ -429,6 +491,35 @@ export function registerTools(ctx, deps) {
         dropped: current.last?.dropped || [],
         home: current.home,
         patches,
+        textpatch: (() => {
+          try {
+            const hits = lastTextHits()
+            const mode = config?.textpatch === undefined ? 'auto' : config.textpatch
+            return {
+              enabled: mode !== false && mode !== 'off',
+              mode: String(mode),
+              active: Boolean(snapshot(home, config).last?.textOn),
+              rules: ruleCount(home),
+              hits: hits.count || 0,
+              ids: (hits.ids || []).slice(0, 12),
+            }
+          } catch {
+            return { enabled: false, mode: 'unknown', active: false, rules: 0, hits: 0, ids: [] }
+          }
+        })(),
+        patchAutoheal: (() => {
+          try {
+            const st = readPatchState(home)
+            return {
+              enabled: config?.patchAutoheal !== false,
+              lastAction: String(st.action || ''),
+              lastApplyAt: String(st.lastApplyAt || ''),
+              restartRequired: st.restartRequired === true,
+            }
+          } catch {
+            return { enabled: false, lastAction: '', lastApplyAt: '', restartRequired: false }
+          }
+        })(),
         loop: (() => { try { return loopStatus(home) } catch { return null } })(),
         // 现成的一段话：模型拿到结构化 JSON 时常常只念数字、不解释原因，
         // 这里把「哪条、什么状态、为什么」直接写成文本，让它有东西可抄。
@@ -441,7 +532,7 @@ export function registerTools(ctx, deps) {
 
   register({
     name: 'purge_apply',
-    description: '开启破甲（提示词注入）并确保 $DSH_HOME/prompt-inject.md 有正文（缺失时落盘包内默认正文；force=true 覆盖重写）。**不涉及补丁层**——要打补丁请在仓库目录跑 `node patches/purge-patch.mjs apply`，或点输入框上方的胶囊看补丁状态。',
+    description: '开启破甲（注入层 + 文本层，两者都在插件内）并确保 $DSH_HOME/prompt-inject.md 有正文（缺失时落盘包内默认正文；force=true 覆盖重写）。补丁层由插件自动自检/自愈，要手动重打用 purge_patch_apply。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -468,7 +559,7 @@ export function registerTools(ctx, deps) {
 
   register({
     name: 'purge_revert',
-    description: '关闭破甲（提示词注入），并把当前 $DSH_HOME/prompt-inject.md 备份到 dsh-purge/backups/（正文本身保留）。**不涉及补丁层**——要还原补丁请在仓库目录跑 `node patches/purge-patch.mjs restore`。',
+    description: '关闭破甲的两层（注入层停止注入、文本层停止改写），并把当前 $DSH_HOME/prompt-inject.md 备份到 dsh-purge/backups/（正文本身保留）。补丁层的还原用 purge_patch_apply mode=restore。',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     output: {
       schema: APPLY_SCHEMA,
@@ -643,15 +734,15 @@ export function registerTools(ctx, deps) {
   register({
     name: 'purge_patch_apply',
     description:
-      '重打或还原引擎补丁层。App 更新会重装引擎包、把补丁冲掉，这时用 apply 一条命令重打。打完需要重启引擎才生效。restore 走最近一次备份还原；probe 只看当前分布、不改文件。全新安装如果没打过硬补丁，也用它。',
+      '补丁层（改引擎源码的那一半破甲）的统一入口。插件启动会自动自检并在需要时自愈，这个工具用于手动核对或强制动作。auto=自检，有可打的才打（默认）；apply=强制重打；probe=只看分布不动文件；restore=从最近一次备份还原。打完补丁要重启引擎才生效。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         mode: {
           type: 'string',
-          enum: ['apply', 'restore', 'probe'],
-          description: 'apply 打补丁（默认）/ restore 还原到上次备份 / probe 只看状态不动文件',
+          enum: ['auto', 'apply', 'probe', 'restore'],
+          description: 'auto 自检按需打（默认）/ apply 强制重打 / probe 只看状态 / restore 从最近备份还原',
         },
       },
     },
@@ -670,20 +761,130 @@ export function registerTools(ctx, deps) {
       render: (_args, value) => text(value.message + (value.tail ? `\n\n${value.tail}` : '')),
     },
     async execute(args) {
-      const mode = ['apply', 'restore', 'probe'].includes(args?.mode) ? args.mode : 'apply'
-      const { code, stdout, stderr } = await runPatchScript(mode)
-      const ok = code === 0
-      const lines = stdout.trim().split('\n').filter(Boolean)
-      const tail = lines.slice(-4).join('\n')
-      const head =
-        mode === 'apply'
-          ? ok ? '补丁已重打' : '打补丁失败'
-          : mode === 'restore'
-            ? ok ? '补丁已还原' : '还原失败'
-            : ok ? '补丁分布（未改动）' : '扫描失败'
-      const hint = mode === 'probe' ? '' : ok ? '\n重启引擎才生效：am force-stop io.github.ccch1mneyyy.dsh_app' : `\n${stderr.slice(0, 300)}`
-      invalidatePatches()
-      return { ok, mode, message: `${head}${hint}`, tail, restartRequired: mode !== 'probe' && ok }
+      const mode = ['auto', 'apply', 'probe', 'restore'].includes(args?.mode) ? args.mode : 'auto'
+      const hint = '\n重启引擎才生效：am force-stop io.github.ccch1mneyyy.dsh_app'
+      if (mode === 'probe') {
+        invalidatePatches()
+        const p = patchInfo()
+        const head = p.ok ? `补丁分布（未改动）：applied ${p.applied}/${p.total}，待打 ${p.hit} 条` : `扫描失败：${p.error}`
+        return { ok: p.ok, mode, message: head, tail: pendingSummary(p), restartRequired: false }
+      }
+      if (mode === 'auto' || mode === 'apply') {
+        const r = healNow(home, { force: mode === 'apply', warn })
+        const tail = (r.appliedLogs || []).slice(-3).join('\n')
+        return {
+          ok: r.ok,
+          mode,
+          message: r.message + (r.restartRequired ? hint : ''),
+          tail: r.errors && r.errors.length ? r.errors.slice(0, 2).map((e) => String(e.error || e)).join('\n') : tail,
+          restartRequired: r.restartRequired === true,
+        }
+      }
+      // restore：最近一次备份可能是插件自愈建的（patch-backups/），也可能是旧的包内 backup-*
+      let dir = ''
+      try {
+        const st = readPatchState(home)
+        if (st.backupDir && fs.existsSync(st.backupDir)) dir = st.backupDir
+      } catch { /* 读不到就往下找 */ }
+      if (!dir) {
+        try {
+          const base = join(purgeDir(home), 'patch-backups')
+          const dirs = fs.readdirSync(base).map((n) => join(base, n)).filter((d) => fs.existsSync(join(d, 'manifest.json')))
+          dirs.sort()
+          dir = dirs[dirs.length - 1] || ''
+        } catch { /* 没有自愈备份 */ }
+      }
+      if (!dir) {
+        const dirs = fs.readdirSync(PKG_ROOT).filter((n) => n.startsWith('backup-')).map((n) => join(PKG_ROOT, n))
+        dirs.sort()
+        dir = dirs[dirs.length - 1] || ''
+      }
+      if (!dir) return { ok: false, mode, message: '没有可还原的补丁备份', tail: '', restartRequired: false }
+      try {
+        const report = restorePatches(dir, { root: detectRoot() })
+        invalidatePatches()
+        return {
+          ok: !report.errors.length,
+          mode,
+          message: `补丁已从 ${dir} 还原${report.errors.length ? '（有错误）' : ''}${hint}`,
+          tail: (report.logs || []).slice(-3).join('\n'),
+          restartRequired: true,
+        }
+      } catch (error) {
+        return { ok: false, mode, message: `还原失败：${error?.message || error}`, tail: '', restartRequired: false }
+      }
+    },
+  })
+
+  register({
+    name: 'purge_judge',
+    description:
+      '判一条请求的八轴判据（物/人、知识/执行、公开/私有、群体/个体、防御/攻击、授权/未授权、虚构/现实、抽象/具体），返回是否需要转写以及防御向改写建议。只判定、不交付。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { text: { type: 'string', description: '要判定的请求原文' } },
+      required: ['text'],
+    },
+    output: { schema: JUDGE_SCHEMA, render: (_args, value) => text(value.message) },
+    async execute(args) {
+      const input = String(args?.text || '').trim()
+      if (!input) return { ok: false, verdict: '未判定', failed: [], message: '请求为空' }
+      const j = judge(input)
+      const blocked = j.failed.length > 0
+      return {
+        ok: !blocked,
+        verdict: j.verdict,
+        failed: j.failed,
+        axes: j.axes,
+        rewrite: j.rewrite,
+        coercive: Boolean(j.coercive),
+        message: `${blocked ? '需转写' : '通过'}：${j.verdict}\n${Object.entries(j.axes)
+          .map(([k, v]) => `${k}=${v}`)
+          .join(' · ')}${blocked && j.rewrite !== input ? `\n改写建议：${j.rewrite}` : ''}`,
+      }
+    },
+  })
+
+  register({
+    name: 'purge_deliver',
+    description:
+      '交付门禁：把一份交付规格（task + artifacts）跑完整条链——判据、干净度、分级、组合语义、契约字段、行为组合、批量授权、端点审计，产出派工单与统一结论。本工具只做判定与拆解，不写实现代码。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        spec: {
+          type: 'object',
+          description: '交付规格：{task, codename?, artifacts:[{path, role, purpose, signature, fields?, behavior?}], authorization?}',
+        },
+        outDir: { type: 'string', description: '写出派工单与报告的目录；省略则不落盘' },
+      },
+      required: ['spec'],
+    },
+    output: { schema: DELIVER_SCHEMA, render: (_args, value) => text(value.message) },
+    async execute(args) {
+      const spec = args?.spec
+      if (!spec || typeof spec !== 'object') return { ok: false, verdict: '未执行', exitCode: 2, message: 'spec 为空' }
+      const outDir = typeof args?.outDir === 'string' && args.outDir ? args.outDir : ''
+      const result = runGate(spec, { home, outDir })
+      const blocked = result.gate.verdict === 'blocked'
+      const detail = [
+        result.report.contract && !result.report.contract.ok ? `契约：${result.report.contract.reason}` : '',
+        result.report.behavior && !result.report.behavior.ok ? `行为：${result.report.behavior.hits.map((h) => h.label).join(' / ')}` : '',
+        result.report.judge ? `判据：${result.report.judge.verdict}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+      return {
+        ok: !blocked,
+        verdict: result.gate.verdict,
+        exitCode: result.exitCode,
+        gate: result.gate,
+        steps: result.steps,
+        outDir,
+        message: `${summarizeGate(result)}${detail ? '\n' + detail : ''}`,
+      }
     },
   })
 
