@@ -7,10 +7,24 @@ import { loadCategories } from './categories.js'
 // skill-catalog / agent-instructions / plugin:*）都带 source.kind，全部排除。
 export const HUMAN_KINDS = ['user', 'human', 'client']
 
+/**
+ * 没有 source.kind 的老格式消息，按内容识别是不是系统注入。
+ *
+ * 为什么需要：「时间上下文 / 环境快照」这类注入不带 source.kind，
+ * 原先 `if (!kind) return true` 把它们一律当成真人消息 —— 结果是
+ * lastHumanText 永远返回「Time sampled while preparing turn N…」，
+ * 题材分类因此读到的是时间戳而不是用户请求，分类层整层空转
+ * （实测 383 条请求 cat 全空、level 全 0）。
+ */
+const SYSTEM_INJECTION = /^(Time sampled while preparing|Browser time zone|Elapsed since|Current working directory|Current file policy|Current implementation checkout|Current URL|Approval requests|Skill discovery|Available skills|The following workspace instructions)/
+
 export function isHumanMessage(event) {
   const kind = String(event?.data?.source?.kind || '').trim()
-  if (!kind) return true // 老格式没有 source，按真人处理
-  return HUMAN_KINDS.includes(kind)
+  if (kind) return HUMAN_KINDS.includes(kind)
+  // 老格式没有 source：用内容判断，不能一律放行
+  const text = messageText(event)
+  if (!text) return false
+  return !SYSTEM_INJECTION.test(text)
 }
 
 /** 从消息事件里取纯文本。 */
