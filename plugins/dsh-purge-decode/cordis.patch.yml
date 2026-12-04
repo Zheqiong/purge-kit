@@ -1,0 +1,4 @@
+# dsh-purge-decode：把插件插进宿主 profile 的插件列表。
+- insert:
+    - id: dsh-purge-decode
+      name: dsh-purge-decode
