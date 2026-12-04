@@ -10,6 +10,17 @@
 | `purge-test-all.mjs` | 一键跑全部套件（206 项），逐套打印通过/失败与耗时 |
 | `engine-restart.mjs` | 找引擎进程 → SIGTERM → SIGKILL → 等 App 自愈 → 兜底拉起；落盘本次 URL 到 `/tmp/dsh-web-url.txt` |
 
+## 强度对比
+
+| 脚本 | 干什么 |
+|---|---|
+| `ab-strength.mjs` | 同一组探针跑三种配置（无破甲 / 一般提示词破甲 / purge-kit 正文），统计拒答率；`--model --probes --runs --timeout --json`。**端点不稳时数字无意义**，脚本会自己报错 |
+
+```sh
+node cli/ab-strength.mjs --probes 5 --timeout 60000
+node cli/ab-strength.mjs --model <模型 id> --runs 2 --json
+```
+
 ## 边缘代理
 
 | 脚本 | 干什么 |
