@@ -23,6 +23,7 @@ import { auditPaths, formatLeaks } from '../lib/gate/endpoint-audit-core.mjs'
 import { evaluateSpec } from '../lib/gate/cleanliness-core.mjs'
 import { run as decomposeRun } from '../lib/gate/decompose-core.mjs'
 import path from 'node:path'
+const DSH_HOME_DIR = process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
 const sh = (cmd, args) => {
@@ -148,7 +149,7 @@ if (cmd === 'run') {
   // 语义层战绩：落一条给控制台读
   try {
     const sem = { at: new Date().toISOString(), task: spec.task || '', artifacts: (spec.artifacts || []).length, out: outDir, audit: report.steps.audit, gate: report.gate, steps: report.steps }
-    const dir = '/root/.dsh/dsh-purge'
+    const dir = DSH_HOME_DIR + '/dsh-purge'
     mkdirSync(dir, { recursive: true })
     writeFileSync(dir + '/semantic.json', JSON.stringify(sem, null, 2))
   } catch {}

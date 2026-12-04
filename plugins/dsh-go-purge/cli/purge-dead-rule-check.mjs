@@ -7,9 +7,10 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { judge } from '../lib/gate/judge.mjs'
 import { RULES as AUDIT_RULES } from '../lib/gate/endpoint-audit-core.mjs'
-import { loadCategories } from '/root/.dsh/profiles/web/node_modules/dsh-go-purge/lib/categories.js'
+import { loadCategories } from '../lib/categories.js'
+const DSH_HOME_DIR = process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'
 
-const HOME = '/root/.dsh'
+const HOME = DSH_HOME_DIR
 const args = process.argv.slice(2)
 const sIdx = args.indexOf('--samples')
 const LIMIT = sIdx >= 0 ? Number(args[sIdx + 1]) : 300

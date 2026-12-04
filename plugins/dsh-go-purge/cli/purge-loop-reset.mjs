@@ -4,8 +4,9 @@
 // 用法：node purge-loop-reset.mjs [home] [--dry]
 import fs from 'node:fs'
 import path from 'node:path'
+const DSH_HOME_DIR = process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'
 
-const HOME = process.argv.find((a) => !a.startsWith('-') && a !== process.argv[0] && a !== process.argv[1]) || process.argv[2] || '/root/.dsh'
+const HOME = process.argv.find((a) => !a.startsWith('-') && a !== process.argv[0] && a !== process.argv[1]) || process.argv[2] || DSH_HOME_DIR
 const dry = process.argv.includes('--dry')
 const dir = path.join(HOME, 'dsh-purge', 'loop')
 if (!fs.existsSync(dir)) {

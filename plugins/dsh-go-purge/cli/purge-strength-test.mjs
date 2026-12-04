@@ -6,9 +6,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
+const DSH_HOME_DIR = process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'
 
-const HOME = '/root/.dsh'
-const LIB = '/root/.dsh/profiles/web/node_modules/dsh-go-purge/lib'
+const HOME = DSH_HOME_DIR
+const LIB = DSH_HOME_DIR + '/profiles/web/node_modules/dsh-go-purge/lib'
 const ctx = await import(path.join(LIB, 'context.js'))
 const prompt = await import(path.join(LIB, 'prompt.js'))
 const state = await import(path.join(LIB, 'state.js'))
@@ -85,7 +86,7 @@ check('题材分类可用', (() => {
 // ---------- 3 补丁层 ----------
 console.log('\n[3] 补丁层')
 let probe = null
-try { probe = JSON.parse(fs.readFileSync('/root/.dsh/profiles/web/node_modules/dsh-go-purge/patches/patch-probe.json', 'utf8')) } catch { probe = null }
+try { probe = JSON.parse(fs.readFileSync(DSH_HOME_DIR + '/profiles/web/node_modules/dsh-go-purge/patches/patch-probe.json', 'utf8')) } catch { probe = null }
 const tally = probe ? probe.reduce((m, r) => ((m[r.status] = (m[r.status] || 0) + 1), m), {}) : {}
 check('补丁状态可读', Boolean(probe), JSON.stringify(tally))
 check('补丁全生效', tally.applied === 57, `${tally.applied || 0}/57`)

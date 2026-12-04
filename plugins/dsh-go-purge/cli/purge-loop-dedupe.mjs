@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-const HOME = process.argv[2] && !process.argv[2].startsWith('-') ? process.argv[2] : '/root/.dsh'
+const HOME = process.argv[2] && !process.argv[2].startsWith('-') ? process.argv[2] : process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'
 const dry = process.argv.includes('--dry')
 const dir = path.join(HOME, 'dsh-purge', 'loop')
 const eventsFile = path.join(dir, 'events.jsonl')

@@ -12,9 +12,10 @@ import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
 import { fileURLToPath } from 'node:url'
+const DSH_HOME_DIR = process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const JUDGE = path.join(HERE, 'endpoint-judge.mjs')
-const STORE = '/root/.dsh/dsh-purge/judge-learn.json'
+const STORE = DSH_HOME_DIR + '/dsh-purge/judge-learn.json'
 const args = process.argv.slice(2)
 const has = (f) => args.includes(f)
 const val = (f, d) => {

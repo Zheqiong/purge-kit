@@ -6,8 +6,9 @@
 
 import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
+const DSH_HOME_DIR = process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'
 
-const HOME = '/root/.dsh'
+const HOME = DSH_HOME_DIR
 const CFG_FILES = [
   path.join(HOME, 'profiles/web/cordis.yml'),
   path.join(HOME, 'profiles/web/cordis.patch.yml'),

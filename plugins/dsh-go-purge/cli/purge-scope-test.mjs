@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PIPE = path.join(HERE, 'purge-pipeline.mjs')
 import { judge as judgeText } from '../lib/gate/judge.mjs'
+const DSH_HOME_DIR = process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'
 
-const HOME = '/root/.dsh'
+const HOME = DSH_HOME_DIR
 const LIB = path.join(HOME, 'profiles/web/node_modules/dsh-go-purge/lib')
 const ctx = await import(path.join(LIB, 'context.js'))
 

@@ -4,8 +4,9 @@
 // 用法：node purge-loop-migrate.mjs [home]
 import fs from 'node:fs'
 import path from 'node:path'
+const DSH_HOME_DIR = process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'
 
-const HOME = process.argv[2] || '/root/.dsh'
+const HOME = process.argv[2] || DSH_HOME_DIR
 const dir = path.join(HOME, 'dsh-purge', 'loop')
 const read = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return d } }
 

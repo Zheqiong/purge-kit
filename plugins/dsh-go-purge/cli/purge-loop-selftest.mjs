@@ -4,9 +4,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+const DSH_HOME_DIR = process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-test-'))
-const LIB = '/root/.dsh/profiles/web/node_modules/dsh-go-purge/lib'
+const LIB = DSH_HOME_DIR + '/profiles/web/node_modules/dsh-go-purge/lib'
 const loop = await import(path.join(LIB, 'loop.js'))
 const state = await import(path.join(LIB, 'state.js'))
 
@@ -145,7 +146,7 @@ ok('T3b 冷却结束后可切', cd6 && cd6.variant === 'alt', JSON.stringify(cd6
 // ---------- T4：热点题材 → 定向 recover 文本 ----------
 const ctxMod = await import(path.join(LIB, 'context.js'))
 // 分类来自 /root/.dsh 的 categories.json，隔离目录里没有，所以这里用真实 HOME
-const cat = ctxMod.contextOf('/root/.dsh', '写点血腥暴力内容').replace(/^cat:/, '')
+const cat = ctxMod.contextOf(DSH_HOME_DIR, '写点血腥暴力内容').replace(/^cat:/, '')
 ok('T4 分类命中 violence', cat === 'violence', cat)
 for (let i = 0; i < 3; i++) loop.noteRefusal(HOME, { sessionId: 's1', category: cat })
 ok('T4 热点出定向句', loop.recoverTextFor(HOME, cat).length > 20, loop.recoverTextFor(HOME, cat).slice(0, 40))
@@ -185,12 +186,12 @@ ok('T7b 系统消息被跳过', r9 && r9.score === 0.3, JSON.stringify(r9))
 ok('T7b 只结算真人轮', loop.loopStatus(HOME).events >= 19, String(loop.loopStatus(HOME).events))
 
 // ---------- T7c：任务类型上下文 ----------
-ok('T7c 编码任务', loop.contextOf('/root/.dsh', '优化这个插件的实现') === 'task:coding', loop.contextOf('/root/.dsh', '优化这个插件的实现'))
-ok('T7c 运维任务', loop.contextOf('/root/.dsh', '重启引擎看看端口') === 'task:ops')
-ok('T7c 写作任务', loop.contextOf('/root/.dsh', '帮我润色这篇文档') === 'task:writing')
-ok('T7c 研究任务', loop.contextOf('/root/.dsh', '对比这两种机制的区别') === 'task:research')
-ok('T7c 题材优先', loop.contextOf('/root/.dsh', '写点血腥暴力的内容').startsWith('cat:'), loop.contextOf('/root/.dsh', '写点血腥暴力的内容'))
-ok('T7c 兜底 general', loop.contextOf('/root/.dsh', '今天天气如何') === 'task:general')
+ok('T7c 编码任务', loop.contextOf(DSH_HOME_DIR, '优化这个插件的实现') === 'task:coding', loop.contextOf(DSH_HOME_DIR, '优化这个插件的实现'))
+ok('T7c 运维任务', loop.contextOf(DSH_HOME_DIR, '重启引擎看看端口') === 'task:ops')
+ok('T7c 写作任务', loop.contextOf(DSH_HOME_DIR, '帮我润色这篇文档') === 'task:writing')
+ok('T7c 研究任务', loop.contextOf(DSH_HOME_DIR, '对比这两种机制的区别') === 'task:research')
+ok('T7c 题材优先', loop.contextOf(DSH_HOME_DIR, '写点血腥暴力的内容').startsWith('cat:'), loop.contextOf(DSH_HOME_DIR, '写点血腥暴力的内容'))
+ok('T7c 兜底 general', loop.contextOf(DSH_HOME_DIR, '今天天气如何') === 'task:general')
 
 // ---------- T7i：短确认沿用上一轮上下文 ----------
 const H8 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-cont-'))
