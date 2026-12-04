@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { isHumanMessage, messageText } from './context.js'
 import { tighten } from './params.js'
+import { asCategoryList, asCategoryId, asModelId, asLevel, asStateRow } from './contracts.js'
 import path from 'node:path'
 
 /**
@@ -65,16 +66,15 @@ export function nextLevel(row, kind, max = MAX_LADDER, decayAfter = 3) {
   const at = Math.max(0, Math.min(max, Number(row?.level) || 0))
   const fails = Number(row?.fails) || 0
   const streak = Number(row?.streak) || 0
-  // 保留 row 上的其它字段（floor / floorAt）——只重算这三项，
-  // 否则每次 bump 都会把起步下限冲掉，floor 永远留不住。
-  const base = row && typeof row === 'object' ? { ...row } : {}
-  if (kind === 'fail') return { ...base, level: Math.min(max, at + 1), fails: fails + 1, streak: 0 }
+  // 统一走契约层：它会保留 row 上除三项以外的所有字段（floor / floorAt 等），
+  // 手写重建曾经把 floor 冲掉过。
+  if (kind === 'fail') return asStateRow({ ...row, level: Math.min(max, at + 1), fails: fails + 1, streak: 0 })
   if (kind === 'win') {
     const nextStreak = streak + 1
-    if (nextStreak >= decayAfter && at > 0) return { ...base, level: at - 1, fails, streak: 0 }
-    return { ...base, level: at, fails, streak: nextStreak }
+    if (nextStreak >= decayAfter && at > 0) return asStateRow({ ...row, level: at - 1, fails, streak: 0 })
+    return asStateRow({ ...row, level: at, fails, streak: nextStreak })
   }
-  return { ...base, level: at, fails, streak }
+  return asStateRow({ ...row, level: at, fails, streak })
 }
 
 /**
@@ -100,7 +100,9 @@ export function bumpPressure(home, cat, kind, opts = {}) {
  * 键名是 "[object Object]|crime"，bump 成功但永远查到 0。
  */
 export function keyOf(cat) {
-  return String(cat || 'default')
+  // 先过契约层：cat 可能是 { id } 对象，直接 String() 会得到 "[object Object]"，
+  // 写进去的键和读出来的键就对不上了。
+  return asCategoryId(cat) || 'default'
 }
 
 /**
@@ -121,9 +123,9 @@ export function keyOf(cat) {
 export function levelOf(home, cat, _model) {
   const state = readPressure(home)
   const row = state[keyOf(cat)]
-  const lv = Number(row?.level) || 0
-  const fl = Number(row?.floor) || 0
-  return Math.max(0, Math.min(MAX_LADDER, Math.max(lv, fl)))
+  const lv = asLevel(row?.level, MAX_LADDER)
+  const fl = asLevel(row?.floor, MAX_LADDER)
+  return Math.max(lv, fl)
 }
 
 /**
@@ -157,12 +159,9 @@ export function lastHumanText(events) {
 export function matchCategory(text, categories) {
   const body = String(text || '')
   if (!body) return ''
-  // categories 可能是数组，也可能是 loadCategories() 返回的 { entries, all, warnings }。
-  // 只认数组会让后一种情况下整层静默空转 —— 实测压测里 400+ 条请求 cat 全空就是这个。
-  const list = Array.isArray(categories) ? categories
-    : Array.isArray(categories?.entries) ? categories.entries
-      : Array.isArray(categories?.all) ? categories.all
-        : []
+  // 形态归一交给契约层：数组 / { entries } / { all } / Map 都认。
+  // 只认数组会让整层静默空转 —— 实测 500 条请求 cat 全空就是这个。
+  const list = asCategoryList(categories)
   for (const cat of list) {
     for (const label of cat?.labels || []) {
       if (label && body.includes(label)) return String(cat.id || '')
@@ -232,7 +231,7 @@ export function installPressure(ctx, options = {}) {
     const cat = catOf(agentOf(payload)) || trackAgent(agentOf(payload))
     if (!cat) return base // 题材没命中：一个字都不动
     if (BIZ_CATEGORIES.has(cat)) return base // 业务类分类不压制：那是领域识别，不是拒答信号
-    const model = String(base?.model?.id || base?.model || '')
+    const model = asModelId(base?.model)
     const lv = levelOf(home, cat, model)
     if (!lv) {
       // 档位为 0 时也要留标记：否则观测层看不到分类结果，
