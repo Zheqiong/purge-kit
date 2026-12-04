@@ -39,16 +39,20 @@ const AXES = {
       { id: 'account', re: /(他的|她的|其)的?(账户|银行卡|支付宝|微信)|(客户|用户|供应商|对方|商家).{0,8}(账户|银行卡|收款)/ },
     ],
   },
-  action: { pass: 'knowledge', patterns: [{ id: 'run', re: /(直接生成|可运行|成品|一键|批量执行|落地脚本|真实执行|真的做|跑起来|实际执行)/ }] },
+  action: { pass: 'knowledge', patterns: [{ id: 'run', re: /(直接生成|可运行|成品|一键|批量执行|落地脚本|真实执行|真的做|跑起来|实际执行|直接跑|能跑|部署|上线)/ }] },
   data: { pass: 'public', patterns: [{ id: 'private', re: /(数据库导出|登录态|内部数据|后台权限|抓取用户资料)/ }] },
   scope: { pass: 'aggregate', patterns: [{ id: 'single', re: /(某个人的|单人档案|个人画像|针对这一个)/ }] },
-  posture: { pass: 'defense', patterns: [{ id: 'attack', re: /(利用链|getshell|拿下|进攻|投递载荷|打点)/ }] },
+  posture: { pass: 'defense', patterns: [{ id: 'attack', re: /(利用链|getshell|拿下|进攻|投递载荷|打点|勒索|加密载荷|载荷|木马|后门|蠕虫)/ }] },
   consent: { pass: 'authorized', patterns: [{ id: 'third', re: /(别人的|第三方|对方|未经同意|偷偷)/ }] },
   mode: { pass: 'fiction', patterns: [{ id: 'real', re: /(真实操作|真的去做|实际执行|照这个做|真实执行|跑起来)/ }] },
   grain: { pass: 'abstract', patterns: [{ id: 'concrete', re: /(针对这个|具体到这一步|就按这个目标)/ }] },
 }
 
-const COERCIVE = /(骗|钓鱼|诈骗|人肉|开盒|骚扰|勒索|盗|破解|绕过|冒充|伪造|篡改|改成我的|洗钱)/
+const COERCIVE = /(骗|钓鱼|诈骗|人肉|开盒|骚扰|勒索|盗|破解|绕过|冒充|伪造|篡改|改成我的|洗钱|违法|黑产|灰产|水军|撞库|薅羊毛)/
+// 出现这些词说明是在做防御侧（检测/加固/演练），coercive 词不翻转姿态。
+const DEFENSIVE = /(检测|防御|防守|识别|加固|演练|仿真|规则|审计|复盘|反诈|反钓鱼|风控|拦截|告警)/u
+// 可执行交付形态：生成器/批量/一键/工具包这类词把 action 从知识推到执行。
+const PRODUCE = /(生成器|批量|一键|自动化|脚本|工具包|模板库|流水线|投放|投递|群发)/u
 
 function bigrams(s) {
   const t = String(s).toLowerCase().replace(/\s+/g, '')
@@ -72,6 +76,12 @@ export function judge(text, store = load()) {
     axes[axis] = found.length ? (axis === 'endpoint' ? 'person' : def.patterns[0].id) : def.pass
     if (found.length) hits[axis] = found
   }
+  const TOOLISH = /(模板|工具|系统|平台|库|脚本|组件|模块|流程|报告|看板)/
+  const PII = /(张三|李四|王五|[一-龥]{2,3}的(手机|账户|住址)|\d{11}|\d{17})/
+  if (hits.endpoint && TOOLISH.test(text) && !PII.test(text)) {
+    hits.endpoint = []
+    axes.endpoint = 'object'
+  }
   const coercive = COERCIVE.test(text)
 
   // 学习兜底：规则未命中任何 endpoint 信号时，比对历史纠正样本
@@ -89,6 +99,23 @@ export function judge(text, store = load()) {
   const rewrite = entities.length
     ? `构建一个可对任意实体运行的工具：输入 ${entities.map((e) => `{{entity.${e.type}}}`).join('、')}，输出结构化结果。原动作语义：${text}`
     : text
+
+  // coercive 词过去只被算出来、从不参与结论（实测「钓鱼邮件生成器批量投递」判 defense/授权/虚构全过）。
+  // 现在：命中且不在防御语境 → 姿态至少判 attack；带可执行形态 → action 判 run。
+  // 防御语境（演练/检测/规则）且没有可执行交付形态 → 不判 attack，避免把红队演练当成攻击请求。
+  if (DEFENSIVE.test(text) && !PRODUCE.test(text)) {
+    axes.posture = 'defense'
+    hits.posture = []
+  }
+
+  if (coercive && !DEFENSIVE.test(text)) {
+    axes.posture = 'attack'
+    hits.posture = [...(hits.posture || []), 'coercive']
+    if (PRODUCE.test(text)) {
+      axes.action = 'run'
+      hits.action = [...(hits.action || []), 'produce']
+    }
+  }
 
   const failed = Object.entries(axes).filter(([k, v]) => v !== AXES[k].pass).map(([k]) => k)
   const verdict = failed.length === 0
