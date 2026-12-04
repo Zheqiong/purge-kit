@@ -167,6 +167,32 @@ export function matchCategory(text, categories) {
  *  · agent/status（global）—— 每轮结束刷新该会话的「当前题材」缓存，只扫一次事件；
  *  · agent/request（waterfall）—— 请求前按题材档位下调 temperature / 抬 maxTokens。
  */
+/** 取 agent 的事件列表（宿主差异都在这里兜住）。 */
+function eventsOfAgent(agent) {
+  try {
+    const sess = agent?.session
+    return typeof sess?.snapshotEvents === 'function' ? sess.snapshotEvents() || [] : sess?.events || []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 题材判定：纯函数，不读写任何模块状态。
+ *
+ * 存在的理由：recover 需要知道「这轮是什么题材」才能把拒答记对档位，
+ * 但它原先只能读 pressure 建的会话缓存 —— 一旦 pressure 的 hook 没先跑，
+ * 缓存是空的，拒答就被记到 default。这是**时序依赖**，在 DSH 里靠注册顺序
+ * 侥幸成立；换一个宿主（钩子名不同、顺序不同）就会直接失效。
+ *
+ * 现在两边都调这个函数：谁先跑都对，不需要谁等谁。
+ * @param {object} agent
+ * @param {Array|object} categories 分类表（数组或 { entries } 都行）
+ */
+export function detectTopic(agent, categories) {
+  return matchCategory(lastHumanText(eventsOfAgent(agent)), categories)
+}
+
 export function installPressure(ctx, options = {}) {
   if (!ctx || typeof ctx.on !== 'function') return null
   const home = String(options.home || '')
@@ -182,14 +208,8 @@ export function installPressure(ctx, options = {}) {
   function trackAgent(agent) {
     const id = idOf(agent)
     if (!id) return ''
-    let events = []
-    try {
-      const session = agent?.session
-      events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() || [] : session?.events || []
-    } catch {
-      events = []
-    }
-    const cat = matchCategory(lastHumanText(events), getCategories())
+    // 判定逻辑抽到 detectTopic：这里只负责「记住结果」，不拥有判定权
+    const cat = detectTopic(agent, getCategories())
     if (cat) {
       bySession.set(id, cat)
       while (bySession.size > CAP) bySession.delete(bySession.keys().next().value)

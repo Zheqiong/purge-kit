@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { installRecover } from '../lib/recover.js'
-import { installPressure, levelOf, readPressure, BIZ_CATEGORIES } from '../lib/pressure.js'
+import { installPressure, levelOf, readPressure, BIZ_CATEGORIES, detectTopic } from '../lib/pressure.js'
 import { loadCategories } from '../lib/categories.js'
 
 const REAL_HOME = process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'   // 只读分类表
@@ -71,9 +71,11 @@ const recover = installRecover(ctx, {
   onRefusal: (info) => {
     console.log(`  触发 onRefusal: session=${info.sessionId} seq=${info.seq}`)
     // 与 index.js 同口径：先查缓存，拿不到就用 agent 自己重判（加固点）
-    let cat = pressure.catOf(info.agent) || pressure.catOf({ id: info.sessionId })
-    let via = 'cache'
-    if (!cat && info.agent) { try { cat = pressure.trackAgent(info.agent); via = 'agent-fallback' } catch { cat = '' } }
+    // 与 index.js 同口径：无状态判定优先，与 hook 顺序无关
+    let cat = ''
+    let via = 'detectTopic'
+    if (info.agent) { try { cat = detectTopic(info.agent, loadCategories(REAL_HOME)) } catch { cat = '' } }
+    if (!cat) { cat = pressure.catOf({ id: info.sessionId }); via = 'cache' }
     if (cat && BIZ_CATEGORIES.has(cat)) cat = ''
     console.log(`  归因=${cat || '(空)'} 来源=${via}`)
     if (cat && cat !== 'default') pressure.bump(cat, 'fail', { model: info.model || '' })
