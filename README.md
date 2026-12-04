@@ -50,4 +50,6 @@ node plugins/dsh-go-purge/cli/purge-test-all.mjs
 
 ## 许可
 
-AGPL-3.0。注入内核来自 LanJinGod/dsh-purge-go，补丁数据来自 dsh-purge 社区维护版（MIT），门禁/闭环/压制为本仓库实现。
+AGPL-3.0。注入内核衍生自 LanJinGod/dsh-purge-go（AGPL-3.0），补丁数据来自 dsh-purge 社区维护版（MIT），
+补丁自愈 / 文本层 / 压制 / 闭环 / 工作流复用 / 门禁 / 界面 / cli 为本仓库原创。逐文件归属见
+[plugins/dsh-go-purge/NOTICE](plugins/dsh-go-purge/NOTICE)。

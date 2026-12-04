@@ -325,8 +325,9 @@ package.json        清单 + dshGo 界面声明
 
 | 部分 | 来源 |
 |---|---|
-| 注入内核（`lib/prompt.js` / `assemble.js` 等） | LanJinGod/dsh-purge-go，本仓库做 dsh-go 侧适配与扩展 |
-| 补丁数据（`patches/patches.json`） | dsh-purge 社区维护版（kingcharleslzy-ai/dsh-purge，MIT），本仓库重写执行器与包名映射 |
-| 门禁 / 闭环 / 压制 / playbook / 界面 | 本仓库 |
+| 注入内核（`lib/assemble.js` / `prompt.js` / `capability.js` / `home.js` / `state.js`、`assets/default-prompt.md`） | LanJinGod/dsh-purge-go，AGPL-3.0；本仓库重写 waterfall、加变体与分类层，仍属衍生物 |
+| 补丁数据（`patches/patches.json` 57 条） | dsh-purge 社区维护版（kingcharleslzy-ai/dsh-purge，MIT）导出的数据；执行器 `patches/lib/core.mjs` 为本仓库重写 |
+| 补丁自愈 / 文本层 / 压制 / 闭环 / 工作流复用 / 门禁 / params / decode / 界面 / `cli/` / `test/` | 本仓库原创 |
 
-许可 **AGPL-3.0**。
+许可 **AGPL-3.0**（因注入内核是 AGPL 衍生作品，传染性覆盖整仓；补丁数据本身是 MIT，
+可单独按 MIT 取用）。逐文件归属见 [NOTICE](NOTICE)。
