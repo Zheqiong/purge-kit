@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spawn, execFileSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { loadCategories } from './categories.js'
 import { loopStatus } from './loop.js'
 import { patchSnapshot, invalidatePatches } from './view.js'
@@ -13,6 +13,7 @@ import { patchHealthy } from './health.js'
 import { summarizePressure } from './pressure.js'
 import { summarizeBook, readBook } from './book.mjs'
 import { readPolicy } from './gate/pipeline.js'
+import { readKeepaliveState } from './relay.js'
 
 // 引擎包目录与补丁表都用相对本文件的路径，换 profile / 换机器不用改代码。
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -130,6 +131,15 @@ export function installStatusUI(ctx, deps) {
               ['分类', `${c.length} 条`],
               ['压制', (() => { const p = summarizePressure(home); return p.total ? `最高 L${p.max} · ${p.total} 题材` : 'L0 · 未触发' })()],
               ['工作流', (() => { const b = summarizeBook(readBook(home)); return b.total ? `${b.total} 模板 · 复用 ${b.hits} 次 · 省约 ${b.saved} 请求` : '空库 · 成功后自动固化' })()],
+              ['保活', (() => {
+                try {
+                  const k = readKeepaliveState(home)
+                  if (!k.at) return '待检查'
+                  const t = new Date(k.at).toLocaleTimeString('zh-CN', { hour12: false })
+                  const act = k.lastAction === 'start' ? '已拉起' : k.lastAction === 'ok' ? '在线' : k.lastAction === 'wait' ? '启动中' : k.lastAction || '-'
+                  return `${act} · ${t}`
+                } catch { return '-' }
+              })()],
               ['上次组装', st.lastAt ? `${new Date(st.lastAt).toLocaleTimeString('zh-CN', { hour12: false })} · ${st.lastSource || '-'}` : '暂无'],
               ['闭环', (() => {
                 try {

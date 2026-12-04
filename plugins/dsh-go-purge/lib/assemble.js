@@ -4,7 +4,7 @@
 import { resolveInject, modelOf, escapeInterpolation } from './prompt.js'
 import { contextOf, lastHumanText } from './context.js'
 import { readState, noteInject } from './state.js'
-import { loadRules, neutralizeAssembly, noteHits, isActive, resolveMode } from './textpatch.js'
+import { loadRules, neutralizeAssembly, noteHits, isActive } from './textpatch.js'
 
 /** 本插件自己的段：注入正文 + 后置补充段。 */
 export const INJECT_SECTION = 'dsh-purge'

@@ -26,7 +26,6 @@ import { createHash } from 'node:crypto'
 import { dshHome, purgeDir, readJson, writeJson, readText } from './home.js'
 import { readState, setModelVariant, setContextVariant } from './state.js'
 import { listVariants, sanitizeName, variantPath } from './prompt.js'
-import { loadCategories } from './categories.js'
 import { looksLikeModelRefusal, sessionEventsOf, textOfBlocks, messageBlocksOf } from './recover.js'
 import { classifyTask, contextOf, isHumanMessage, isContinuation } from './context.js'
 
