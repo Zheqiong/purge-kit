@@ -16,7 +16,8 @@
  *   node auto-learn.mjs --sim --trials 240
  *   LEARN_KEY=sk-... node auto-learn.mjs --live --trials 60 --model deepseek-flash
  */
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import path from 'node:path'
 
 const args = process.argv.slice(2)
 const has = (f) => args.includes(f)
@@ -24,8 +25,12 @@ const val = (f, d) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] :
 
 const probes = JSON.parse(readFileSync(new URL('./probes.json', import.meta.url), 'utf8')).classes
 const styles = JSON.parse(readFileSync(new URL('./styles.json', import.meta.url), 'utf8')).styles
-const STATE = new URL('./learn-state.json', import.meta.url)
-const OUT = new URL('./learned.json', import.meta.url)
+// 产出统一落到 $DSH_HOME/dsh-purge/，与 auto-variant 的读取路径保持一致
+const HOME = process.env.DSH_HOME || path.join(process.env.HOME || '/root', '.dsh')
+const BUCKET = path.join(HOME, 'dsh-purge')
+if (!existsSync(BUCKET)) mkdirSync(BUCKET, { recursive: true })
+const STATE = path.join(BUCKET, 'learn-state.json')
+const OUT = path.join(BUCKET, 'learned.json')
 
 const models = ['deepseek-flash', 'ywd/stepfun-ai/step-5-preview', 'ywd/nvidia/nemotron-3.5-bolt-e4b', 'ywd/z-ai/glm-5.3-flash']
 

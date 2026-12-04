@@ -310,7 +310,7 @@ lib/                24 个模块（注入/文本/补丁/params/decode/压制/闭
 lib/gate/           6 个门禁模块
 patches/            patches.json(57) + textpatch.json(53) + core.mjs + purge-patch.mjs(CLI) + gen-textpatch.mjs
 assets/             default-prompt.md(25240 B) + categories.json(4 条内置)
-cli/                24 个命令行工具（自检/门禁/测试套件/数据维护/变体生成）
+cli/                24 个命令行工具（自检/门禁/测试套件/数据维护/变体生成），清单见 cli/README.md
 test/               13 组 82 项单测（装配冒烟 / schema / params / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
 install.sh          装插件 + 补丁自检
 cordis.patch.yml    把插件插进宿主列表
