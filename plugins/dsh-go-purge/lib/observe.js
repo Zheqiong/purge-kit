@@ -113,6 +113,11 @@ export function installObserve(ctx, deps = {}) {
   if (cfg.observe === false) return { enabled: false, dispose() {} }
   if (!ctx || typeof ctx.on !== 'function') return { enabled: false, dispose() {} }
 
+  // 宿主适配：给了 host 走映射，否则直接 ctx.on
+  const host = deps.host && typeof deps.host.on === 'function' ? deps.host : null
+  const register = (kind, fn) => (host ? host.on(kind, fn) : (() => {
+    try { ctx.on(kind === 'status' ? 'agent/status' : 'agent/request', fn); return true } catch { return false }
+  })())
   const pending = new Map() // sessionId -> row[]
   const CAP = 200
 
@@ -120,7 +125,7 @@ export function installObserve(ctx, deps = {}) {
   const idOf = (agent) => String(agent?.id || agent?.session?.id || '')
 
   try {
-    ctx.on('agent/request', async (payload, next) => {
+    register('request', async (payload, next) => {
       const base = typeof next === 'function' ? await next() : payload
       try {
         const id = idOf(agentOf(payload))
@@ -148,7 +153,7 @@ export function installObserve(ctx, deps = {}) {
   }
 
   try {
-    ctx.on('agent/status', (payload) => {
+    register('status', (payload) => {
       try {
         const id = idOf(agentOf(payload))
         if (!id) return

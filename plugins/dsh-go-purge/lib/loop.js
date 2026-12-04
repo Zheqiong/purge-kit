@@ -1114,16 +1114,19 @@ export function installLoop(ctx, deps = {}) {
     }, 480)
   }
 
-  try {
-    ctx.on('agent/status', handler, { global: true })
-  } catch {
-    try {
-      ctx.on('agent/status', handler)
-    } catch (error) {
-      warn(`loop 未接管 agent/status：${error?.message || error}`)
-      return null
-    }
-  }
+  // 宿主适配：给了 host 就按映射注册
+  const host = options.host && typeof options.host.on === 'function' ? options.host : null
+  const ok = host
+    ? host.on('status', handler, { global: true })
+    : (() => {
+      try { ctx.on('agent/status', handler, { global: true }); return true } catch {
+        try { ctx.on('agent/status', handler); return true } catch (error) {
+          warn(`loop 未接管 agent/status：${error?.message || error}`)
+          return false
+        }
+      }
+    })()
+  if (!ok) return null
 
   return {
     home,

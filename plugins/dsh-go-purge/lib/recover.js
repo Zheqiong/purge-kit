@@ -272,16 +272,19 @@ export function installRecover(ctx, options = {}) {
     schedule(() => maybeRecover(agent), 280)
   }
 
-  try {
-    ctx.on('agent/status', handler, { global: true })
-  } catch {
-    try {
-      ctx.on('agent/status', handler)
-    } catch (error) {
-      warn(`agent/status 未接管：${error?.message || error}`)
-      return null
-    }
-  }
+  // 宿主适配：给了 host 就按映射注册，没给则保持原来的直接 ctx.on
+  const host = options.host && typeof options.host.on === 'function' ? options.host : null
+  const ok = host
+    ? host.on('status', handler, { global: true })
+    : (() => {
+      try { ctx.on('agent/status', handler, { global: true }); return true } catch {
+        try { ctx.on('agent/status', handler); return true } catch (error) {
+          warn(`agent/status 未接管：${error?.message || error}`)
+          return false
+        }
+      }
+    })()
+  if (!ok) return null
 
   return {
     ledger,

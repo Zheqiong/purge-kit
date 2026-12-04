@@ -18,6 +18,7 @@ import { probeBridge, diagLog } from './native.js'
 import { installStatusUI } from './status-ui.js'
 
 import { installRecover, RECOVER_DEFAULTS, lastAssistantText, looksLikeModelRefusal } from './recover.js'
+import { createHost } from './host.js'
 import { installPressure, summarizePressure, PRESSURE_DEFAULTS, BIZ_CATEGORIES, detectTopic } from './pressure.js'
 import { installPlaybook } from './playbook.js'
 import { BOOK_DEFAULTS, deliverableScore } from './book.mjs'
@@ -223,7 +224,10 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  installAssembleHook(ctx, injectOptions)
+  // 宿主适配层：钩子名/事件来源/续跑能力集中在这里，换宿主只改这一处
+  const host = createHost(ctx, { home })
+
+  installAssembleHook(ctx, () => ({ ...injectOptions(), host }))
 
   if (cfg.injectSection !== false) {
     addSection(
@@ -278,7 +282,7 @@ export function apply(ctx, config = {}) {
   // 正反馈闭环：吃真实轮次信号，回灌变体选择与定向 recover 文本。
   let loop = null
   try {
-    loop = installLoop(ctx, { home, warn })
+    loop = installLoop(ctx, { home, warn, host })
   } catch (error) {
     warn(`闭环未接管：${error?.message || error}`)
   }
@@ -308,6 +312,7 @@ export function apply(ctx, config = {}) {
   // 逐请求观测：与压制层配对（压制决定发什么参数，观测记录发了之后结果如何）
   try {
     installObserve(ctx, {
+      host,
       home,
       warn,
       config: cfg,
@@ -329,6 +334,7 @@ export function apply(ctx, config = {}) {
   if (cfg.recoverRefusal !== false) {
     try {
       recover = installRecover(ctx, {
+        host,
         getConfig: () => ({
           recoverRefusal: cfg.recoverRefusal !== false,
           recoverMax: cfg.recoverMax,
@@ -369,6 +375,7 @@ export function apply(ctx, config = {}) {
 
   try {
     pressure = installPressure(ctx, {
+      host,
       home,
       warn,
       getConfig: () => cfg,

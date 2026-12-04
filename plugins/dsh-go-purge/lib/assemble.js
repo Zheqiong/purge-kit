@@ -218,7 +218,14 @@ export function installAssembleHook(ctx, getOptions) {
   }
 
   try {
-    ctx.on('system-prompt/assemble', handler)
+    // 宿主适配：host 从 getOptions() 的配置里取（这个函数的参数是取配置的回调，不是对象）
+    const opt = (() => { try { return (typeof getOptions === 'function' ? getOptions() : null) || {} } catch { return {} } })()
+    const host = opt.host && typeof opt.host.on === 'function' ? opt.host : null
+    if (host) {
+      if (!host.on('assemble', handler)) throw new Error('assemble hook not available')
+    } else {
+      ctx.on('system-prompt/assemble', handler)
+    }
     return true
   } catch {
     return false
