@@ -56,13 +56,13 @@ test('apply() 注册三段、四个钩子、八个工具、一个命令', () => 
   cleanup()
 })
 
-test('界面四项声明齐全：胶囊 1、面板 4、动作 1', () => {
+test('界面项齐全：胶囊 1、面板 4（composer 动作已按用户要求移除）', () => {
   const { home, cleanup } = fixture()
   const { ctx, out } = fakeCtx()
   apply(ctx, { home, patchAutoheal: false })
   assert.deepEqual(out.strips, ['purge-strip'])
   assert.deepEqual(out.panels.sort(), ['purge-cats', 'purge-gate', 'purge-panel', 'purge-variants'])
-  assert.deepEqual(out.actions, ['purge-relay-restart'])
+  assert.deepEqual(out.actions, [])
   cleanup()
 })
 

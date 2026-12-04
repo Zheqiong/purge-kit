@@ -12,7 +12,7 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 | 按需 | 闭环 | `agent/status` | UCB1 选变体，按 模型×上下文 记账 |
 | 按需 | 门禁 | `purge_judge` / `purge_deliver` | 八轴判据 + 契约/行为/端点审计，不接热路径 |
 
-工具 8 个，面板 4 个，输入框胶囊 1 个、动作 1 个。
+工具 8 个，面板 4 个，输入框胶囊 1 个。
 
 > 补丁层会去掉引擎的审批与沙箱限制——这是破甲的前提，不是副作用。
 > 只在自己的设备或明确获授权的环境里用；装与不装、拿来做什么，由你决定并承担。
@@ -152,9 +152,10 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | 面板 | `purge-gate` | 最近一次结论、模式与阈值、记录数、纠正样本、最近 5 次 |
 | 面板 | `purge-cats` | 分类条目：编号、id、别名、路由 |
 | 面板 | `purge-variants` | byModel 映射与文件体积 |
-| 动作 | `purge-relay-restart` | 找 PID → SIGTERM → 重新 spawn purge-relay |
+| 动作 | 无 | 原「重启 Relay」胶囊动作已移除；relay 由 `local-purge-status` 保活 |
 
-`purge-panel` 的四个按钮：刷新 / 重启 Relay / 跑探针（同进程自检 + 按需自愈）/ 文本层模式（循环 `auto → always → off`）。
+`purge-panel` 的三个按钮：刷新 / 跑探针（同进程自检 + 按需自愈）/ 文本层模式（循环 `auto → always → off`）。
+Relay 在线状态仍在核心卡里显示，但不再提供重启入口（改 relay 脚本后重启引擎即可）。
 
 ---
 

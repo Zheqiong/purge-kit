@@ -96,16 +96,6 @@
             "features"
           ]
         }
-      ],
-      "composer.actions": [
-        {
-          "id": "purge-relay-restart",
-          "label": {
-            "zh": "重启 Relay",
-            "en": "Restart"
-          },
-          "icon": "restart"
-        }
       ]
     }
   }
