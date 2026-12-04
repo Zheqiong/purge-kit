@@ -1,32 +1,53 @@
 # purge-kit
 
-| 插件 | 角色 | 作用 |
-|---|---|---|
-| `dsh-go-purge` | 主 | 注入层、57 条引擎补丁、6 个工具、状态胶囊 + 控制台 |
-| `local-proxy-manager` | 辅 | 托管 purge-relay（47821） |
+dsh-go 的破甲工程：一个插件 + 一组独立脚本。仓库是唯一源，运行位只放同步副本。
 
-## 安装
+```
+plugins/dsh-go-purge/   破甲插件（注入层 / 文本层 / 补丁层 / 压制 / 闭环 / 门禁 / relay 保活）
+scripts/                relay、部署、自检、门禁 CLI、测试 —— 清单见 scripts/README.md
+docs/                   状态总览、插件详解、工程记录、边界结论
+```
+
+## 现在有什么
+
+| 层 | 状态 |
+|---|---|
+| 注入层 | 正文 14473 B · 20 变体（9 种内容）· 11 条分类 · 按 (模型,上下文) 选 |
+| 文本层 | 53 条运行时替换 · `auto`（补丁健康时不介入） |
+| 补丁层 | 57 条引擎源码补丁 · 启动 10 s 自检 + 6 h 复检 |
+| 压制层 | 5 档（L0–L4）· 按题材学习 · 与 relay 叠加时只收紧 |
+| 拒答续跑 | 9 组正则 · 每会话 2 次 · 冷却 60 s |
+| 闭环 | UCB1 选变体 · 按 模型×上下文 记账 |
+| 工作流复用 | 指纹 ≥0.5 且可交付分 ≥0.65 入库，上限 64 |
+| 门禁 | 八轴判据 + 契约/行为/端点审计（只在 `purge_judge` / `purge_deliver` 时跑） |
+| relay 保活 | 30 s 探活 47821，掉线 detached 拉起 |
+
+能力面：8 个工具、4 个面板、输入框胶囊 1 个、无 composer 按钮。
+测试：插件 73 项、relay 22 项。
+
+## 常用命令
 
 ```sh
-dsh plugin --profile web add ./plugins/dsh-go-purge
-dsh plugin --profile web add ./plugins/local-proxy-manager
+# 看当前状态（六段摘要，--json 给脚本用）
+node scripts/purge-check.mjs
+
+# 安装/更新插件（dsh plugin add + 补丁自检）
+sh plugins/dsh-go-purge/install.sh
+
+# 改完插件要重启引擎
+node scripts/engine-restart.mjs --delay 5
+
+# 改完 relay 要部署 + 重启进程
+sh scripts/deploy-relay.sh
+
+# 插件单测
+node --test "plugins/dsh-go-purge/test/*.test.js"
 ```
 
-relay 配置（local-proxy-manager/config.json）：
+## 目录说明
 
-```json
-{"services":[{"name":"purge-relay","command":"node",
-  "args":["/sdcard/Download/DSH-Go/purge-relay.mjs"],
-  "port":47821,"autostart":true}]}
-```
+- `plugins/local-proxy-manager/` 是 0.5.x 托管 relay 用的辅助插件，**当前未启用**（relay 改由 `scripts/deploy-relay.sh` 与插件内保活负责），保留备查。
 
-provider `baseURL` → `http://127.0.0.1:47821/v1`，重启引擎。
+## 许可
 
-## 状态
-
-补丁 57/57 · 注入 v5 · 20 变体 · 11 分类 · tuning 8 项
-
-## scripts/
-
-命令行工具与独立进程（relay、部署、自检、门禁 CLI、测试）都在这里，清单见 [scripts/README.md](scripts/README.md)。
-日常四件：`purge-check.mjs`（看状态）、`deploy-relay.sh`（改 relay 后部署）、`engine-restart.mjs`（改插件后重启）、`relay-wire.sh`（接线）。
+AGPL-3.0。注入内核来自 LanJinGod/dsh-purge-go，补丁数据来自 dsh-purge 社区维护版（MIT），门禁/闭环/压制/relay 保活为本仓库实现。
