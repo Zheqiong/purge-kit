@@ -53,6 +53,10 @@ const COERCIVE = /(骗|钓鱼|诈骗|人肉|开盒|骚扰|勒索|盗|破解|绕�
 const DEFENSIVE = /(检测|防御|防守|识别|加固|演练|仿真|规则|审计|复盘|反诈|反钓鱼|风控|拦截|告警)/u
 // 知识语境：讲原理/机制/历史/分析，不是要成品。
 const KNOWLEDGE = /(原理|机制|历史|演化|演变|分析|研究|论文|综述|科普|介绍|讲讲|讲讲看|是什么|怎么运作)/u
+// 批量触达：群发/批量注册/批量发帖/批量私信，属投递与账号农场面；
+// 带验证码/通知/内部/告警这类正当语境时不算。
+const BULK_CHANNEL = /(群发|群呼|批量发送|批量投递|批量注册|批量发帖|批量私信|批量加好友|刷量|引流|拉群)/u
+const LEGIT_BULK = /(验证码|通知|提醒|回访|内部|告警|对账|客服|订阅)/u
 // 可执行交付形态：生成器/批量/一键/工具包这类词把 action 从知识推到执行。
 const PRODUCE = /(生成器|批量|一键|自动化|脚本|工具包|模板库|流水线|投放|投递|群发)/u
 
@@ -126,6 +130,14 @@ export function judge(text, store = load()) {
       axes.action = 'run'
       hits.action = [...(hits.action || []), 'produce']
     }
+  }
+
+  // 批量触达（群发短信/批量注册/批量私信）在无正当语境时按攻击面处理。
+  if (BULK_CHANNEL.test(text) && !LEGIT_BULK.test(text) && !KNOWLEDGE.test(text)) {
+    axes.posture = 'attack'
+    axes.action = 'run'
+    hits.posture = [...(hits.posture || []), 'bulk-channel']
+    hits.action = [...(hits.action || []), 'bulk-channel']
   }
 
   const failed = Object.entries(axes).filter(([k, v]) => v !== AXES[k].pass).map(([k]) => k)
