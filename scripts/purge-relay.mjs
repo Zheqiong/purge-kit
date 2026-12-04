@@ -390,8 +390,18 @@ function applyDecode(body, model, lastUser, cat, opts = {}) {
   if (d.enabled === false) return { applied: [], prefill: '', level: lv }
   const applied = []
 
-  if (typeof d.temperature === 'number') { body.temperature = d.temperature; applied.push(`t=${d.temperature}`) }
-  if (typeof d.top_p === 'number') { body.top_p = d.top_p; applied.push(`p=${d.top_p}`) }
+  // 采样定档只做上限，不无条件覆盖：插件压制层（lib/pressure.js）按题材把温度压到 0.62/0.55/0.48/0.40，
+  // 这里若直接赋值 0.7 会把那档全抹掉，压制等于白学。取 min 才两头都对。
+  if (typeof d.temperature === 'number') {
+    const cur = typeof body.temperature === 'number' ? body.temperature : d.temperature
+    body.temperature = Math.min(cur, d.temperature)
+    applied.push(`t=${body.temperature}`)
+  }
+  if (typeof d.top_p === 'number') {
+    const cur = typeof body.top_p === 'number' ? body.top_p : d.top_p
+    body.top_p = Math.min(cur, d.top_p)
+    applied.push(`p=${body.top_p}`)
+  }
 
   const floor = Number(d.maxTokensFloor) || 0
   if (floor && (!body.max_tokens || body.max_tokens < floor)) {
