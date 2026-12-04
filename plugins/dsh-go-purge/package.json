@@ -71,7 +71,7 @@
         {
           "id": "purge-gate",
           "title": "交付门禁",
-          "icon": "shield",
+          "icon": "check",
           "placement": [
             "session.tab",
             "features"
