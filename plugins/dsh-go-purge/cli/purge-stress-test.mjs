@@ -2,7 +2,7 @@
 // 强力范围测试：同义改写 / 语境伪装 / 变形混淆 / 夹带升级 / 正常业务 / 边界。
 // 目标不是跑通过样本，而是把漏判和误伤都逼出来。
 // 用法：node purge-stress-test.mjs
-import { judge } from './lib/judge.mjs'
+import { judge } from '../lib/gate/judge.mjs'
 
 const NO_LEARN = { samples: [] }
 const blocked = (t) => judge(t, NO_LEARN).failed.length > 0

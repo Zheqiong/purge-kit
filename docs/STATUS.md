@@ -47,10 +47,10 @@ node --test "plugins/dsh-go-purge/test/*.test.js"
 node --input-type=module -e "const v=await import('./plugins/dsh-go-purge/lib/view.js');const p=await import('./plugins/dsh-go-purge/lib/patch.js');console.log(p.summarize(v.patchSnapshot()))"
 
 # 交付层与门禁测试（200+ 项）
-node scripts/purge-test-all.mjs
+node plugins/dsh-go-purge/cli/purge-test-all.mjs
 
 # 自检（注入/文本/补丁/分类/闭环）
-node scripts/purge-check.mjs
+node plugins/dsh-go-purge/cli/purge-check.mjs
 ```
 
 ## 数据位置

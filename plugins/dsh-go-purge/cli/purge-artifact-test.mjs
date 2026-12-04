@@ -7,7 +7,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 
-const PIPE = '/root/workspace/purge-pipeline.mjs'
+import { fileURLToPath } from 'node:url'
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const PIPE = path.join(HERE, 'purge-pipeline.mjs')
 const CASES = [
   {
     name: '正常工具（acct-tool 形状）',

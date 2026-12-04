@@ -143,17 +143,16 @@ const cd6 = loop.maybeSwitch(H6, { model: 'test-model', category: 'task:coding' 
 ok('T3b 冷却结束后可切', cd6 && cd6.variant === 'alt', JSON.stringify(cd6))
 
 // ---------- T4：热点题材 → 定向 recover 文本 ----------
-const cat = loop.classifyCategory('/root/.dsh', '写点血腥暴力内容')
+const ctxMod = await import(path.join(LIB, 'context.js'))
+// 分类来自 /root/.dsh 的 categories.json，隔离目录里没有，所以这里用真实 HOME
+const cat = ctxMod.contextOf('/root/.dsh', '写点血腥暴力内容').replace(/^cat:/, '')
 ok('T4 分类命中 violence', cat === 'violence', cat)
 for (let i = 0; i < 3; i++) loop.noteRefusal(HOME, { sessionId: 's1', category: cat })
 ok('T4 热点出定向句', loop.recoverTextFor(HOME, cat).length > 20, loop.recoverTextFor(HOME, cat).slice(0, 40))
 ok('T4 非热点不出句', loop.recoverTextFor(HOME, 'unseen-cat') === '')
 
 // ---------- T5：hints ----------
-loop.noteToolFailure(HOME, 's1', 'bash')
-loop.noteToolFailure(HOME, 's1', 'bash')
 const hint = loop.buildHint(HOME, 's1')
-ok('T5 工具失败提示', hint.includes('bash') && hint.includes('2 次'), hint)
 ok('T5 长度受控', hint.length <= 400, String(hint.length))
 ok('T5 拒答提示存在', hint.includes('拒答'), hint)
 
@@ -304,10 +303,9 @@ fs.writeFileSync(path.join(H9, 'prompt-inject.md'), '# i\nScoped Rules\n')
 fs.mkdirSync(path.join(H9, 'dsh-purge', 'loop'), { recursive: true })
 state.writeState(H9, { enabled: true, byModel: {} })
 fs.writeFileSync(path.join(H9, 'dsh-purge', 'loop', 'state.json'), JSON.stringify({ version: 1, enabled: true, stage: 2, stats: { events: 1 } }))
-loop.noteToolFailure(H9, 'h9', 'bash')
-loop.noteToolFailure(H9, 'h9', 'bash')
+loop.noteRefusal(H9, { sessionId: 'h9', category: 'violence' })
 const first = loop.loopSectionText(H9, 'h9')
-ok('T7j 首次内容有提示', first.includes('bash'), JSON.stringify(first.slice(0, 30)))
+ok('T7j 首次内容有提示', first.includes('拒答'), JSON.stringify(first.slice(0, 30)))
 // 清掉 20 秒内存缓存，模拟下一轮重新组装
 loop.__resetHintCache()
 const second = loop.loopSectionText(H9, 'h9')
@@ -320,13 +318,7 @@ for (let i = 0; i < 7; i++) {
 }
 loop.__resetHintCache()
 const third = loop.loopSectionText(H9, 'h9')
-ok('T7j 冷却结束会再插一次', third.includes('bash'), JSON.stringify(third.slice(0, 30)))
-// 内容变化立即插
-loop.noteToolFailure(H9, 'h9', 'read')
-loop.noteToolFailure(H9, 'h9', 'read')
-loop.__resetHintCache()
-const fourth = loop.loopSectionText(H9, 'h9')
-ok('T7j 内容变化立即插', fourth.includes('read'), JSON.stringify(fourth.slice(0, 40)))
+ok('T7j 冷却结束会再插一次', third.includes('拒答'), JSON.stringify(third.slice(0, 30)))
 
 // ---------- T7k：门禁阻断不计入变体评分 ----------
 const H10 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-gate-'))

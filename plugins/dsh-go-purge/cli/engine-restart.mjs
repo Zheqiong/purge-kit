@@ -75,7 +75,7 @@ if (await waitUp(20000)) {
 
 const out = openSync('/tmp/dsh-engine.log', 'a')
 const [cmd, ...args] = eng.argv
-const child = spawn(cmd, args, { detached: true, stdio: ['ignore', out, out], cwd: '/root/workspace' })
+const child = spawn(cmd, args, { detached: true, stdio: ['ignore', out, out], cwd: process.env.HOME || '/' })
 child.unref()
 console.log(`手动拉起 pid=${child.pid}`)
 if (await waitUp(25000)) {

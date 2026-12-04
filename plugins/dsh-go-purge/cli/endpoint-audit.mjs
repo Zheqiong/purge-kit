@@ -2,7 +2,7 @@
 // endpoint-audit 的 CLI 壳：核心在 lib/endpoint-audit-core.mjs。
 // 用法：node endpoint-audit.mjs <文件或目录> [...]
 // 退出码：0=通过，1=有泄漏，2=无文件
-import { auditPaths, formatLeaks } from './lib/endpoint-audit-core.mjs'
+import { auditPaths, formatLeaks } from '../lib/gate/endpoint-audit-core.mjs'
 
 const targets = process.argv.slice(2)
 const { files, leaks, ok } = auditPaths(targets)

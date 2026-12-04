@@ -2,6 +2,10 @@
 // 一键跑全部测试：判据 / 范围 / 深度 / 强力 / 交付层 / 机制 / 闭环。
 // 用法：node purge-test-all.mjs
 import { execFileSync } from 'node:child_process'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
 
 const SUITES = [
   ['判据回归', 'judge-regress.mjs', /(\d+) passed, (\d+) failed/],
@@ -22,7 +26,7 @@ for (const [name, file, re] of SUITES) {
   let out = ''
   let code = 0
   try {
-    out = execFileSync('node', [`/root/workspace/${file}`], { encoding: 'utf8', stdio: 'pipe' })
+    out = execFileSync('node', [path.join(HERE, file)], { encoding: 'utf8', stdio: 'pipe' })
   } catch (error) {
     out = `${error.stdout || ''}${error.stderr || ''}`
     code = error.status ?? 1

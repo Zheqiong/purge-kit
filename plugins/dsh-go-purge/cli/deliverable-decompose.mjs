@@ -2,7 +2,7 @@
 // deliverable-decompose 的 CLI 壳：核心在 lib/decompose-core.mjs。
 // 用法：node deliverable-decompose.mjs <spec.json> [-o 输出目录]
 import { readFileSync } from 'node:fs'
-import { run } from './lib/decompose-core.mjs'
+import { run } from '../lib/gate/decompose-core.mjs'
 
 const args = process.argv.slice(2)
 if (!args[0]) {

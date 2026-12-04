@@ -17,11 +17,11 @@
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs'
 const require0 = (m) => m === 'node:fs' ? { mkdirSync, writeFileSync } : {}
 import { execFileSync } from 'node:child_process'
-import { judge as judgeText, load as loadJudge } from './lib/judge.mjs'
-import { auditContract, auditBehavior, bulkScale, checkAuthorization } from './lib/artifact-audit.mjs'
-import { auditPaths, formatLeaks } from './lib/endpoint-audit-core.mjs'
-import { evaluateSpec } from './lib/cleanliness-core.mjs'
-import { run as decomposeRun } from './lib/decompose-core.mjs'
+import { judge as judgeText, load as loadJudge } from '../lib/gate/judge.mjs'
+import { auditContract, auditBehavior, bulkScale, checkAuthorization } from '../lib/gate/artifact-audit.mjs'
+import { auditPaths, formatLeaks } from '../lib/gate/endpoint-audit-core.mjs'
+import { evaluateSpec } from '../lib/gate/cleanliness-core.mjs'
+import { run as decomposeRun } from '../lib/gate/decompose-core.mjs'
 import path from 'node:path'
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)

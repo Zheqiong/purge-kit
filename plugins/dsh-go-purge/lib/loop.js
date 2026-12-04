@@ -832,9 +832,6 @@ export function buildHint(home, sessionId) {
 
   if (row) {
     if (Number(row.refusals || 0) >= 1) lines.push('本会话出现过拒答：后续请求按物的交付表述（字段/流程/占位符），别复述边界。')
-    for (const [tool, count] of Object.entries(row.tools || {})) {
-      if (Number(count) >= 2) lines.push(`工具 ${tool} 本会话已失败 ${count} 次：先验证前置条件或换路径，不要原样重试。`)
-    }
     for (const [file, count] of Object.entries(row.files || {})) {
       if (Number(count) >= 3) lines.push(`文件 ${path.basename(file)} 已读 ${count} 次：改用 grep 定位行号再定点读。`)
     }

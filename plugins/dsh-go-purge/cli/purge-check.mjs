@@ -9,7 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const PLUGIN = path.join(HERE, '..', 'plugins', 'dsh-go-purge')
+const PLUGIN = path.join(HERE, '..') // cli/ 的上级就是插件根
 const HOME = process.env.DSH_HOME || path.join(process.env.HOME || '/root', '.dsh')
 
 const mod = (rel) => import(path.join(PLUGIN, rel))

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // endpoint-judge 的 CLI 壳：核心逻辑在 lib/judge.mjs，pipeline 直接 import 它，不再 spawn。
-import { load, save, judge, STORE } from './lib/judge.mjs'
+import { load, save, judge, STORE } from '../lib/gate/judge.mjs'
 
 const args = process.argv.slice(2)
 if (args[0] === '--record') {

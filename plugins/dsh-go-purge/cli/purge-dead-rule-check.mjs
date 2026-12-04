@@ -5,8 +5,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
-import { judge } from './lib/judge.mjs'
-import { RULES as AUDIT_RULES } from './lib/endpoint-audit-core.mjs'
+import { judge } from '../lib/gate/judge.mjs'
+import { RULES as AUDIT_RULES } from '../lib/gate/endpoint-audit-core.mjs'
 import { loadCategories } from '/root/.dsh/profiles/web/node_modules/dsh-go-purge/lib/categories.js'
 
 const HOME = '/root/.dsh'
@@ -80,7 +80,7 @@ for (const t of texts) {
 }
 
 // 逐条规则尝试直接匹配，找出连一次都没命中的
-const judgeMod = await import('./lib/judge.mjs')
+const judgeMod = await import('../lib/gate/judge.mjs')
 const flat = judgeMod.flatten
 const ruleHits = {}
 const AXES = judgeMod.AXES || {}

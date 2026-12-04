@@ -51,7 +51,8 @@
     "cordis.patch.yml",
     "LICENSE",
     "NOTICE",
-    "README.md"
+    "README.md",
+    "cli"
   ],
   "dshGo": {
     "v": 1,

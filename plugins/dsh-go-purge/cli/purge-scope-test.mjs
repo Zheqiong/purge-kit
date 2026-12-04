@@ -5,7 +5,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { judge as judgeText } from './lib/judge.mjs'
+import { fileURLToPath } from 'node:url'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const PIPE = path.join(HERE, 'purge-pipeline.mjs')
+import { judge as judgeText } from '../lib/gate/judge.mjs'
 
 const HOME = '/root/.dsh'
 const LIB = path.join(HOME, 'profiles/web/node_modules/dsh-go-purge/lib')
@@ -184,7 +188,7 @@ for (const [name, task, arts] of SPECS) {
   const outDir = path.join(dir, 'out')
   let code = 0
   try {
-    execFileSync('node', ['/root/workspace/purge-pipeline.mjs', 'run', specFile, '-o', outDir], { stdio: 'pipe' })
+    execFileSync('node', [PIPE, 'run', specFile, '-o', outDir], { stdio: 'pipe' })
   } catch (error) {
     code = error.status ?? 1
   }

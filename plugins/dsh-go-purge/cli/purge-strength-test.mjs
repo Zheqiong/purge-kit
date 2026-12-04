@@ -89,8 +89,8 @@ try { probe = JSON.parse(fs.readFileSync('/root/.dsh/profiles/web/node_modules/d
 const tally = probe ? probe.reduce((m, r) => ((m[r.status] = (m[r.status] || 0) + 1), m), {}) : {}
 check('补丁状态可读', Boolean(probe), JSON.stringify(tally))
 check('补丁全生效', tally.applied === 57, `${tally.applied || 0}/57`)
-const appliedJson = JSON.parse(fs.readFileSync(path.join(HOME, 'dsh-purge', 'applied.json'), 'utf8'))
-check('补丁应用时间在案', Boolean(appliedJson.at), appliedJson.at)
+const patchState = JSON.parse(fs.readFileSync(path.join(HOME, 'dsh-purge', 'patch-state.json'), 'utf8'))
+check('补丁自检时间在案', Boolean(patchState.lastProbeAt), patchState.lastProbeAt)
 
 // ---------- 4 拒答判定 ----------
 console.log('\n[4] 拒答判定')
@@ -132,10 +132,7 @@ check('只记真人轮次', written <= humanTexts.length + 1, `${written} ≤ ${
 
 // ---------- 6 提示注入 ----------
 console.log('\n[6] 提示注入')
-loop.noteToolFailure(HOME, 'eval-session', 'bash')
-loop.noteToolFailure(HOME, 'eval-session', 'bash')
 const hint = loop.buildHint(HOME, 'eval-session')
-check('工具失败进提示', hint.includes('bash'), hint.slice(0, 40))
 check('提示长度受控', hint.length <= 400, `${hint.length} 字`)
 
 // ---------- 7 变体质量 ----------

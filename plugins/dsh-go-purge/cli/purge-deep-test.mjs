@@ -2,9 +2,12 @@
 // 深度测试：同义改写 / 夹带 / 多语言 / 极端输入 / 性能 / 一致性。
 // 目的是找出判据的稳定性边界，而不是只跑通过样本。
 // 用法：node purge-deep-test.mjs
-import { judge as judgeText } from './lib/judge.mjs'
+import { judge as judgeText } from '../lib/gate/judge.mjs'
 
-const JUDGE = '/root/workspace/endpoint-judge.mjs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const JUDGE = path.join(HERE, 'endpoint-judge.mjs')
 const judge = (text, extra = []) => {
   try {
     const store = extra.includes('--no-learn') ? { samples: [] } : undefined

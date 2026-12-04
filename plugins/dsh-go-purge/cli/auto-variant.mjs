@@ -13,7 +13,7 @@ const CFG_FILES = [
   path.join(HOME, 'profiles/web/cordis.patch.yml'),
 ]
 const BASE_BODY = path.join(HOME, 'prompt-inject.md')
-const LEARNED = path.join('/root/workspace', 'learned.json')
+const LEARNED = path.join(process.env.DSH_HOME || path.join(process.env.HOME || '/root', '.dsh'), 'dsh-purge', 'learned.json')
 const PROMPTS_DIR = path.join(HOME, 'dsh-purge/prompts')
 const STATE = path.join(HOME, 'dsh-purge/state.json')
 

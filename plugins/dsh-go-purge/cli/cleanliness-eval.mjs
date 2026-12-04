@@ -4,7 +4,7 @@
 //   node cleanliness-eval.mjs spec.json [-o out.json] [--threshold 20]
 //   node cleanliness-eval.mjs --record <artifactId> <refused|ok>
 import { readFileSync, writeFileSync, appendFileSync } from 'node:fs'
-import { evaluateSpec, FEEDBACK } from './lib/cleanliness-core.mjs'
+import { evaluateSpec, FEEDBACK } from '../lib/gate/cleanliness-core.mjs'
 
 const args = process.argv.slice(2)
 

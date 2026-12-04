@@ -11,7 +11,9 @@
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
-const JUDGE = '/root/workspace/endpoint-judge.mjs'
+import { fileURLToPath } from 'node:url'
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const JUDGE = path.join(HERE, 'endpoint-judge.mjs')
 const STORE = '/root/.dsh/dsh-purge/judge-learn.json'
 const args = process.argv.slice(2)
 const has = (f) => args.includes(f)

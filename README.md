@@ -4,7 +4,7 @@ dsh-go 的破甲工程：一个插件 + 一组独立脚本。仓库是唯一源�
 
 ```
 plugins/dsh-go-purge/   破甲插件（注入 / 文本层 / 补丁层 / 压制 / 闭环 / 门禁）
-scripts/                自检、部署、门禁 CLI、测试 —— 清单见 scripts/README.md
+plugins/dsh-go-purge/cli/   自检、门禁 CLI、测试套件、数据维护（随插件走）
 docs/                   状态总览、插件详解、工程记录、边界结论
 ```
 
@@ -28,13 +28,13 @@ docs/                   状态总览、插件详解、工程记录、边界结�
 
 ```sh
 # 看当前状态（六段摘要，--json 给脚本用）
-node scripts/purge-check.mjs
+node plugins/dsh-go-purge/cli/purge-check.mjs
 
 # 安装/更新插件（dsh plugin add + 补丁自检）
 sh plugins/dsh-go-purge/install.sh
 
 # 改完插件要重启引擎
-node scripts/engine-restart.mjs --delay 5
+node plugins/dsh-go-purge/cli/engine-restart.mjs --delay 5
 
 # 插件单测
 node --test "plugins/dsh-go-purge/test/*.test.js"
