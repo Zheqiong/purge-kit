@@ -91,7 +91,11 @@ export function bumpPressure(home, cat, kind, opts = {}) {
  */
 export function keyOf(cat, model) {
   const c = String(cat || 'default')
-  const m = String(model || '').replace(/\|/g, '/').trim()
+  // model 可能是对象（agent.model 是完整定义）也可能是字符串（请求配置里是 id）。
+  // 不统一解包会导致：写的时候键是 "[object Object]|crime"，读的时候是
+  // "ms/deepseek|x|crime" —— 每次都 bump 成功但永远读不到，档位恒为 0。
+  const raw = model && typeof model === 'object' ? (model.id || model.name || '') : model
+  const m = String(raw || '').replace(/\|/g, '/').trim()
   return m ? `${m}|${c}` : c
 }
 

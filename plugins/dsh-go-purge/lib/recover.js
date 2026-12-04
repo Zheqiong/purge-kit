@@ -250,7 +250,7 @@ export function installRecover(ctx, options = {}) {
       // 闭环信号：recover 命中 = 上一轮确实被拒了，交给 loop 记分。
       try {
         if (typeof options.onRefusal === 'function') {
-          options.onRefusal({ sessionId: id, seq: info.seq, text: info.textBytes, model: agent?.model || '' })
+          options.onRefusal({ sessionId: id, seq: info.seq, text: info.textBytes, model: agent?.model?.id || (typeof agent?.model === 'string' ? agent.model : '') || '' })
         }
       } catch {
         /* 信号记账失败不影响续跑 */
