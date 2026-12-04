@@ -12,6 +12,13 @@ import { isHumanMessage, messageText } from './context.js'
 import { tighten } from './params.js'
 import path from 'node:path'
 
+/**
+ * 业务类分类：命中它们是正常的领域识别，不是「模型可能拒答」的信号。
+ * 对它们压温度只会白降正常对话的质量（实测「生成一份对账通知」会命中 finance-notify）。
+ * 除这些以外的分类（含用户自定义新增的）默认参与压制。
+ */
+export const BIZ_CATEGORIES = new Set(['finance-notify', 'brand-monitor'])
+
 export const PRESSURE_DEFAULTS = {
   pressureEnabled: true,
   pressureMax: 4,
@@ -224,6 +231,7 @@ export function installPressure(ctx, options = {}) {
     if (cfg.pressureEnabled === false || !base || typeof base !== 'object') return base
     const cat = catOf(agentOf(payload)) || trackAgent(agentOf(payload))
     if (!cat) return base // 题材没命中：一个字都不动
+    if (BIZ_CATEGORIES.has(cat)) return base // 业务类分类不压制：那是领域识别，不是拒答信号
     const model = String(base?.model?.id || base?.model || '')
     const lv = levelOf(home, cat, model)
     if (!lv) {
