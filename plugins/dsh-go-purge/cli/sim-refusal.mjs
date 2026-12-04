@@ -92,7 +92,7 @@ const agent = {
   followup: (msg) => { followups.push(msg); return true },
 }
 
-console.log('构造完成，触发 agent/status …')
+console.log(`构造完成，已注册 ${handlers.length} 个 agent/status handler，触发 …`)
 emit({ agent, status: 'completed' })
 
 // schedule 延迟 280ms

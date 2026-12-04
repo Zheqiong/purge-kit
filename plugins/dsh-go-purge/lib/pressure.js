@@ -197,9 +197,16 @@ export function detectTopic(agent, categories, host = null) {
 export function installPressure(ctx, options = {}) {
   // 宿主适配层：给了 host 就走映射，没给则保持原来的直接 ctx.on 行为
   const host = options.host && typeof options.host.on === 'function' ? options.host : null
-  const register = (kind, fn, extra) => (host ? host.on(kind, fn, extra) : (() => {
-    try { ctx.on(kind, fn, extra); return true } catch { return false }
-  })())
+  // 没给 host 时必须自己完成 kind → 真实钩子名的映射，
+  // 直接传 kind 会注册到根本不存在的 'status' 上（静默失效，只有模拟器能抓到）。
+  const HOOK_NAMES = { status: 'agent/status', request: 'agent/request', preStep: 'agent/pre-step', assemble: 'system-prompt/assemble' }
+  const register = (kind, fn, extra) => {
+    if (host) return host.on(kind, fn, extra)
+    const name = HOOK_NAMES[kind] || kind
+    try { ctx.on(name, fn, extra); return true } catch {
+      try { ctx.on(name, fn); return true } catch { return false }
+    }
+  }
   if (!ctx || typeof ctx.on !== 'function') {
     if (!host) return null
   }
