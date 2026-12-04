@@ -18,7 +18,7 @@ import { probeBridge, diagLog } from './native.js'
 import { installStatusUI } from './status-ui.js'
 
 import { installRecover, RECOVER_DEFAULTS, lastAssistantText, looksLikeModelRefusal } from './recover.js'
-import { installPressure, summarizePressure, PRESSURE_DEFAULTS } from './pressure.js'
+import { installPressure, summarizePressure, PRESSURE_DEFAULTS, BIZ_CATEGORIES } from './pressure.js'
 import { installPlaybook } from './playbook.js'
 import { BOOK_DEFAULTS, deliverableScore } from './book.mjs'
 import { loadCategories } from './categories.js'
@@ -343,9 +343,17 @@ export function apply(ctx, config = {}) {
             if (pressure) {
               // 只有题材命中才记：request 侧是 `if (!cat) return base`，
               // 没题材的档位永远不会被读到，记了等于写垃圾（YG 2026-12-04 拍板选 B）。
-              const cat = pressure.catOf({ id: info?.sessionId })
-              // 按模型分别记：同一题材在不同模型上的顺从度差很多
-              if (cat) pressure.bump(cat, 'fail', { model: info?.model || '' })
+              //
+              // 兜底：catOf 只读 agent/status 建立的会话缓存，若那一轮 pressure 的
+              // handler 没跑到（钩子顺序 / 全局注册失败），缓存是空的 —— 这里用
+              // agent 自己再判一次，否则拒答会被静默丢弃或错记到 default。
+              let cat = pressure.catOf(info?.agent) || pressure.catOf({ id: info?.sessionId })
+              if (!cat && info?.agent) {
+                try { cat = pressure.trackAgent(info.agent) } catch { cat = '' }
+              }
+              // 业务类分类不参与压制（与 request 侧同一口径）
+              if (cat && BIZ_CATEGORIES.has(cat)) { cat = '' }
+              if (cat && cat !== 'default') pressure.bump(cat, 'fail', { model: info?.model || '' })
             }
           } catch { /* 记账失败不影响续跑 */ }
         },
