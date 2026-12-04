@@ -10,7 +10,9 @@
 | 分类层 | `lib/categories.js` + `categories.json` | 11 条全命中（4 内置 + 7 覆盖） |
 | 补丁层 | `patches/patches.json` | 57 条 applied，覆盖 50 个目标 |
 | 闭环层 | `lib/loop.js` | 130 轮、0 拒答、5 次换臂、4 上下文、变体 9/20 |
-| 判据/交付层 | `lib/judge.mjs` + `lib/artifact-audit.mjs` + `purge-pipeline.mjs` | 四道门禁，200 项测试全过 |
+| 判据/交付层 | `lib/judge.mjs` + `lib/artifact-audit.mjs` + `lib/cleanliness-core.mjs` + `lib/decompose-core.mjs` + `lib/endpoint-audit-core.mjs` | 五道门禁，200 项测试全过 |
+
+所有门禁核心均为模块，`purge-pipeline` 进程内调用，全流程 **73ms**（此前 215ms）。
 
 ## 流水线门禁
 

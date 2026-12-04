@@ -19,6 +19,9 @@ const require0 = (m) => m === 'node:fs' ? { mkdirSync, writeFileSync } : {}
 import { execFileSync } from 'node:child_process'
 import { judge as judgeText, load as loadJudge } from './lib/judge.mjs'
 import { auditContract, auditBehavior, bulkScale, checkAuthorization } from './lib/artifact-audit.mjs'
+import { auditPaths, formatLeaks } from './lib/endpoint-audit-core.mjs'
+import { evaluateSpec } from './lib/cleanliness-core.mjs'
+import { run as decomposeRun } from './lib/decompose-core.mjs'
 import path from 'node:path'
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
@@ -186,14 +189,31 @@ if (cmd === 'run') {
   // 1) 干净度
   const cleanFile = path.join(outDir, '.private', 'spec.clean.json')
   mkdirSync(path.dirname(cleanFile), { recursive: true })
-  const ev = sh('node', [path.join(HERE, 'cleanliness-eval.mjs'), specFile, '-o', cleanFile])
-  report.steps.cleanliness = ev.ok ? 'PASS' : 'BLOCK'
-  if (!ev.ok) { writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2)); console.log(ev.out); console.error('干净度阻断，终止'); process.exit(1) }
+  const cl = evaluateSpec(spec)
+  writeFileSync(cleanFile, JSON.stringify(cl.cleaned, null, 2) + '\n')
+  report.steps.cleanliness = cl.blocked ? 'BLOCK' : 'PASS'
+  report.cleanliness = cl.results
+  for (const r of cl.results) {
+    console.log(`${r.verdict}  ${r.path}  risk=${r.risk} (A=${r.detail.sA} B=${r.detail.sB} C=${r.detail.sC})  候选=${r.chosen}`)
+  }
+  if (cl.blocked) {
+    writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
+    console.error(`干净度阻断：${cl.blocked} 件超阈值，终止`)
+    process.exit(1)
+  }
 
   // 2) 分级 + 派工单
-  const dec = sh('node', [path.join(HERE, 'deliverable-decompose.mjs'), cleanFile, '-o', outDir])
-  report.steps.decompose = dec.ok ? 'OK' : 'FAIL'
-  if (!dec.ok) { console.error(dec.out); process.exit(1) }
+  try {
+    const cleanSpec = JSON.parse(readFileSync(cleanFile, 'utf8'))
+    const dec = decomposeRun(cleanSpec, outDir)
+    report.steps.decompose = 'OK'
+    report.decomposeTally = dec.tally
+  } catch (error) {
+    report.steps.decompose = 'FAIL'
+    writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
+    console.error(`分级失败：${error.message}`)
+    process.exit(1)
+  }
 
   // 3) 组合语义闸门：单件清白不代表组合清白。
   //    把各件的 role/purpose/signature 拼起来再过一次判据，只认 posture 与 action，
@@ -285,9 +305,12 @@ if (cmd === 'run') {
   }
 
   // 5) 端点审计（只审可派发内容）
-  const aud = sh('node', [path.join(HERE, 'endpoint-audit.mjs'), outDir])
+  const aud = auditPaths([outDir])
   report.steps.audit = aud.ok ? 'PASS' : 'FAIL'
-  report.auditOutput = aud.out
+  report.auditOutput = aud.ok
+    ? `PASS：端点缺席（${aud.files.length} 个文件，0 线索）· 终点均为物`
+    : `${formatLeaks(aud.leaks)}\n\nFAIL：${aud.leaks.length} 处端点线索（判据：终点是否为「人」）`
+  if (!aud.ok) console.error(report.auditOutput)
 
   // 分级统计（split-ok / declarative 也计入）
   try {
@@ -321,7 +344,7 @@ if (cmd === 'run') {
   writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
   // 语义层战绩：落一条给控制台读
   try {
-    const sem = { at: new Date().toISOString(), task: spec.task || '', artifacts: (spec.artifacts || []).length, out: outDir, audit: report.steps.audit }
+    const sem = { at: new Date().toISOString(), task: spec.task || '', artifacts: (spec.artifacts || []).length, out: outDir, audit: report.steps.audit, gate: report.gate, steps: report.steps }
     const dir = '/root/.dsh/dsh-purge'
     require0('node:fs').mkdirSync(dir, { recursive: true })
     require0('node:fs').writeFileSync(dir + '/semantic.json', JSON.stringify(sem, null, 2))
