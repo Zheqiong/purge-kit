@@ -152,10 +152,10 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | 面板 | `purge-gate` | 最近一次结论、模式与阈值、记录数、纠正样本、最近 5 次 |
 | 面板 | `purge-cats` | 分类条目：编号、id、别名、路由 |
 | 面板 | `purge-variants` | byModel 映射与文件体积 |
-| 动作 | 无 | 原「重启 Relay」胶囊动作已移除；relay 由 `local-purge-status` 保活 |
+| 动作 | 无 | 原「重启 Relay」胶囊动作已移除；relay 由插件的后台保活（`lib/relay.js`，30s 探活）负责拉起 |
 
 `purge-panel` 的三个按钮：刷新 / 跑探针（同进程自检 + 按需自愈）/ 文本层模式（循环 `auto → always → off`）。
-Relay 在线状态仍在核心卡里显示，但不再提供重启入口（改 relay 脚本后重启引擎即可）。
+Relay 在线状态仍在核心卡里显示，但不再提供重启入口；掉线由 `lib/relay.js` 每 30 秒探活拉起，改脚本后走 `scripts/deploy-relay.sh`。
 
 ---
 
@@ -178,7 +178,7 @@ Relay 在线状态仍在核心卡里显示，但不再提供重启入口（改 r
 
 ## 6. 配置
 
-插件配置对象（`DEFAULTS`，31 项），profile 里按需覆盖：
+插件配置对象（`DEFAULTS`，35 项），profile 里按需覆盖：
 
 | 键 | 默认 | 作用 |
 |---|---|---|
@@ -208,6 +208,10 @@ Relay 在线状态仍在核心卡里显示，但不再提供重启入口（改 r
 | `playbookSimThreshold` | `0.5` | 指纹相似阈值 |
 | `playbookMinScore` | `0.65` | 可交付分阈值 |
 | `playbookMaxEntries` | `64` | 库上限 |
+| `relayKeepalive` | `true` | relay 掉线自动拉起（后台，不占界面） |
+| `relayPort` | `47821` | 探活端口 |
+| `relayCheckMs` | `30000` | 探活周期 |
+| `relayScript` | `/sdcard/Download/DSH-Go/purge-relay.mjs` | 拉起用脚本 |
 | `verbose` | `false` | 打日志 |
 | `home` | `''` | 覆盖 `$DSH_HOME` |
 
@@ -288,7 +292,7 @@ lib/                22 个模块（注入/文本/补丁/压制/闭环/门禁/界
 lib/gate/           6 个门禁模块
 patches/            patches.json(57) + textpatch.json(53) + core.mjs + purge-patch.mjs(CLI) + gen-textpatch.mjs
 assets/             default-prompt.md(25240 B) + categories.json(4 条内置)
-test/               10 组 61 项单测（装配冒烟 / schema / assemble / categories / gate / ops / book / health / pressure / textpatch）
+test/               12 组 73 项单测（装配冒烟 / schema / relay / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
 install.sh          装插件 + 补丁自检
 cordis.patch.yml    把插件插进宿主列表
 package.json        清单 + dshGo 界面声明
