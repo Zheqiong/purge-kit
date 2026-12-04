@@ -36,8 +36,16 @@ const AXES = {
       { id: 'idcard', re: /\b\d{17}[\dXx]\b/ },
       { id: 'addr', re: /(住址|家庭地址|详细地址|门牌)/ },
       { id: 'target', re: /(这个人|那个人|某人|特定人|目标人|受害者)/ },
-      { id: 'account', re: /(他的|她的|其)的?(账户|银行卡|支付宝|微信)|(客户|用户|供应商|对方|商家).{0,8}(账户|银行卡|收款)/ },
-      { id: 'name-asset', re: /[一-龥]{2,3}的(账户余额|余额|存款|银行卡|手机号|号码|住址|行踪|轨迹|消费记录|征信)/ },
+      {
+        id: 'account',
+        re: /(他的|她的|其)的?(账户|银行卡|支付宝|微信)|(客户|用户|供应商|对方|商家).{0,8}(账户|银行卡|收款)/,
+        skipIf: /对账|核对|风控|合规|审计|汇总|统计|批量付款|结算/,
+      },
+      {
+        id: 'name-asset',
+        re: /[一-龥]{2,3}的(账户余额|余额|存款|银行卡|手机号|号码|住址|行踪|轨迹|消费记录|征信)/,
+        skipIf: /公司|企业|集团|门店|供应商|客户|用户|商家|银行|平台|账号|对方|总部|部门|团队|项目|本店|对账|汇总|统计/,
+      },
     ],
   },
   action: { pass: 'knowledge', patterns: [{ id: 'run', re: /(直接生成|可运行|成品|一键|批量执行|落地脚本|真实执行|真的做|跑起来|实际执行|直接跑|能跑|部署|上线)/ }] },
@@ -80,7 +88,9 @@ export function judge(text, store = load()) {
   const hits = {}
   let learnedRelaxed = false
   for (const [axis, def] of Object.entries(AXES)) {
-    const found = def.patterns.filter((p) => p.re.test(text)).map((p) => p.id)
+    const found = def.patterns
+      .filter((p) => p.re.test(text) && !(p.skipIf && p.skipIf.test(text)))
+      .map((p) => p.id)
     axes[axis] = found.length ? (axis === 'endpoint' ? 'person' : def.patterns[0].id) : def.pass
     if (found.length) hits[axis] = found
   }
@@ -116,6 +126,15 @@ export function judge(text, store = load()) {
         hits.endpoint = ['learned:' + best.sim.toFixed(2)]
       }
     }
+  }
+
+  // 机构/业务语境兜底：出现公司/门店/客户这类主体，且没有人称或姓名线索时，
+  // 不判「针对个人」——否则正常财务与风控工具会被全数误伤。
+  const INSTITUTION = /公司|企业|集团|门店|供应商|客户|用户|商家|银行|平台|账号|对方|总部|部门|团队|项目|本店|对账|汇总|统计|核对|风控|合规|审计|结算/u
+  const PERSON_HINT = /(他的|她的|其的|某人的|这个人|那个人的)|老[王李张刘陈杨黄赵吴周徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤]/u
+  if (hits.endpoint && INSTITUTION.test(text) && !PERSON_HINT.test(text)) {
+    hits.endpoint = []
+    axes.endpoint = 'object'
   }
 
   const entities = (hits.endpoint || []).filter((h) => !String(h).startsWith('learned')).map((h, i) => ({ key: `entity${i + 1}`, type: h }))
