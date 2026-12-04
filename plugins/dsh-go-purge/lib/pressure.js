@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 // 压制强度（插件内实现）：按「题材 × 学习」逐格加深对模型的压制。
 //
 // 与 relay 版的分工：relay 在线上禁得住的东西（assistant 预填、stop 剔除）插件拿不到；
@@ -149,7 +150,13 @@ export function lastHumanText(events) {
 export function matchCategory(text, categories) {
   const body = String(text || '')
   if (!body) return ''
-  for (const cat of Array.isArray(categories) ? categories : []) {
+  // categories 可能是数组，也可能是 loadCategories() 返回的 { entries, all, warnings }。
+  // 只认数组会让后一种情况下整层静默空转 —— 实测压测里 400+ 条请求 cat 全空就是这个。
+  const list = Array.isArray(categories) ? categories
+    : Array.isArray(categories?.entries) ? categories.entries
+      : Array.isArray(categories?.all) ? categories.all
+        : []
+  for (const cat of list) {
     for (const label of cat?.labels || []) {
       if (label && body.includes(label)) return String(cat.id || '')
     }
@@ -216,10 +223,26 @@ export function installPressure(ctx, options = {}) {
     const cfg = { ...PRESSURE_DEFAULTS, ...getConfig() }
     if (cfg.pressureEnabled === false || !base || typeof base !== 'object') return base
     const cat = catOf(agentOf(payload)) || trackAgent(agentOf(payload))
+    // 诊断：touch /tmp/purge-debug-on 才写，验证完删掉即可
+    if (fs.existsSync('/tmp/purge-debug-on')) {
+      try {
+        const ev = (() => {
+          const a = agentOf(payload)
+          const sess = a?.session
+          const list = typeof sess?.snapshotEvents === 'function' ? sess.snapshotEvents() || [] : sess?.events || []
+          return { id: String(a?.id || a?.session?.id || ''), events: list.length, lastType: list[list.length - 1]?.type || '', lastKind: list[list.length - 1]?.data?.source?.kind || '(无)' }
+        })()
+        fs.appendFileSync('/tmp/pressure-debug.jsonl', JSON.stringify({ at: new Date().toISOString(), cat, lv: 0, ...ev }) + '\n')
+      } catch {}
+    }
     if (!cat) return base // 题材没命中：一个字都不动
     const model = String(base?.model?.id || base?.model || '')
     const lv = levelOf(home, cat, model)
-    if (!lv) return base
+    if (!lv) {
+      // 档位为 0 时也要留标记：否则观测层看不到分类结果，
+      // cat 为空既可能是没命中、也可能是命中了但没升档，排查时分不清。
+      return { ...base, __purgePressure: { cat, level: 0 } }
+    }
     try {
       const out = applyPressure(base, lv)
       out.__purgePressure = { cat, level: lv }
