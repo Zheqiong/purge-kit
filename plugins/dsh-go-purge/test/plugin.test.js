@@ -37,7 +37,7 @@ function fixture() {
   return { home, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) }
 }
 
-test('apply() 注册四段（注入/能力/尾部/闭环）、四个钩子、八个工具、一个命令', () => {
+test('apply() 注册四段（注入/能力/尾部/闭环）、四个钩子、九个工具、一个命令', () => {
   const { home, cleanup } = fixture()
   const { ctx, out } = fakeCtx()
   const info = apply(ctx, { home, patchAutoheal: false })
@@ -46,9 +46,9 @@ test('apply() 注册四段（注入/能力/尾部/闭环）、四个钩子、八
   for (const hook of ['system-prompt/assemble', 'agent/pre-step', 'agent/status', 'agent/request']) {
     assert.ok(out.hooks.includes(hook), `${hook} 未注册`)
   }
-  assert.equal(out.tools.length, 8)
+  assert.equal(out.tools.length, 9)
   assert.deepEqual(out.tools.map((t) => t.name).sort(), [
-    'purge_apply', 'purge_category', 'purge_deliver', 'purge_judge',
+    'purge_apply', 'purge_category', 'purge_deliver', 'purge_doctor', 'purge_judge',
     'purge_patch_apply', 'purge_prompt', 'purge_revert', 'purge_status',
   ])
   assert.equal(out.commands.length, 1)
@@ -91,7 +91,7 @@ test('没有 dshGo 桥接时其余功能照常注册', () => {
     commands: { register: (c) => out.commands.push(c) },
   }
   assert.doesNotThrow(() => apply(ctx, { home, patchAutoheal: false }))
-  assert.equal(out.tools.length, 8)
+  assert.equal(out.tools.length, 9)
   cleanup()
 })
 

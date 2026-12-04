@@ -25,8 +25,9 @@ docs/         状态总览、插件详解、工程记录、边界结论
 | 闭环 | UCB1 选变体 · 按 模型×上下文 记账 |
 | 工作流复用 | 指纹 ≥0.5 且可交付分 ≥0.65 入库，上限 64 |
 | 门禁 | 八轴判据 + 契约/行为/端点审计（只在 `purge_judge` / `purge_deliver` 时跑） |
+| 自检层 | 6 项（注入/补丁/代理/接线/插件冲突/安全模式）· 启动 20 s 跑一次 + 每 30 min · 能自修的自动修 |
 
-能力面：8 个工具、4 个面板、输入框胶囊 1 个、无 composer 按钮。
+能力面：9 个工具、4 个面板、输入框胶囊 1 个、无 composer 按钮。
 测试：主插件 82 项。
 
 ## 常用命令
@@ -34,6 +35,9 @@ docs/         状态总览、插件详解、工程记录、边界结论
 ```sh
 # 看当前状态（五段摘要，--json 给脚本用）
 node plugins/dsh-go-purge/cli/purge-check.mjs
+
+# 体检 + 自修（对话里等价于 purge_doctor {fix:true}）
+node --input-type=module -e "import {runChecks,renderSelfcheck} from './plugins/dsh-go-purge/lib/selfcheck.js'; console.log(renderSelfcheck(await runChecks()))"
 
 # 安装/更新插件（dsh plugin add + 补丁自检）
 sh plugins/dsh-go-purge/install.sh

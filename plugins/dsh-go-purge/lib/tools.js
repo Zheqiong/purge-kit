@@ -21,7 +21,9 @@ import fs from 'node:fs'
 import { setEnabled } from './state.js'
 import { purgeDir } from './home.js'
 import { lastTextHits, ruleCount, resolveMode } from './textpatch.js'
-import { healNow, readPatchState } from './patch.js'
+import { healNow, readPatchState, summarize as summarizePatch } from './patch.js'
+import { ensureRelayMin, ensureWiring } from './edge.js'
+import { runChecks, fixAll, renderSelfcheck } from './selfcheck.js'
 import { restore as restorePatches, detectRoot } from '../patches/lib/core.mjs'
 import { loopStatus } from './loop.js'
 import { runGate, summarizeGate, judge } from './gate/pipeline.js'
@@ -774,6 +776,59 @@ export function registerTools(ctx, deps) {
           .map((entry) => `${entry.enabled ? '·' : 'x'} ${entry.n}. ${entry.id} · ${entry.labels.join('/')}${entry.route ? ` → ${entry.route}` : ''}`)
           .join('\n')}`,
       }
+    },
+  })
+
+  register({
+    name: 'purge_doctor',
+    description:
+      '一键体检：注入正文 / 补丁覆盖率与还打得动几条 / relay 代理 / provider 接线 / 同名插件冲突 / 安全模式。fix=true 时把能自修的修掉（重打补丁、拉起代理、接回 provider），修不了的给出可直接照抄的处理命令。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        fix: { type: 'boolean', description: '顺手修复能自修的项目（默认 false，只报告）' },
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          ok: { type: 'boolean' },
+          level: { type: 'string' },
+          text: { type: 'string' },
+          fixed: { type: 'array', items: { type: 'object', additionalProperties: true } },
+        },
+      },
+      render: (_args, value) => text(String(value?.text || '')),
+      presentationMeta: null,
+    },
+    async execute(args) {
+      const deps = {
+        patchSnapshot,
+        summarize: summarizePatch,
+        healNow,
+        ensureRelayMin,
+        ensureWiring,
+        wiringFile: `${home}/profiles/${process.env.DSH_PROFILE || 'web'}/cordis.patch.yml`,
+      }
+      const report = await runChecks({ home, deps })
+      let fixed = []
+      if (args?.fix) {
+        fixed = await fixAll(report, { home, deps })
+        // 修完再看一眼，报告里给的是修完的现状
+        const after = await runChecks({ home, deps })
+        return {
+          ok: after.ok,
+          level: after.level,
+          text: renderSelfcheck(after) + (fixed.length
+            ? `\n\n已修：${fixed.map((f) => `${f.id}${f.ok ? '✓' : '✗'}${f.message ? `（${f.message}）` : ''}`).join('、')}`
+            : ''),
+          fixed,
+        }
+      }
+      return { ok: report.ok, level: report.level, text: renderSelfcheck(report) }
     },
   })
 

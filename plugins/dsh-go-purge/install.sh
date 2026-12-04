@@ -130,6 +130,18 @@ say ""
 say "  注入层/文本层/压制/闭环/门禁  ✔ 插件加载即生效"
 say "  补丁层                      ✔ 已自检，之后每 6 小时复检、缺了自己补"
 say ""
+# ── 体检：装完就给一份现状（只读，不改任何东西）───────────────
+say "▸ 体检"
+if node --input-type=module -e "
+  const m = await import('$HERE/lib/selfcheck.js')
+  console.log(m.renderSelfcheck(await m.runChecks()))
+" 2>/dev/null; then
+  :
+else
+  say "  （体检跑不起来，跳过；不影响安装）"
+fi
+say ""
+
 say "▸ 重启引擎才生效"
 say "  am force-stop io.github.ccch1mneyyy.dsh_app"
 say ""

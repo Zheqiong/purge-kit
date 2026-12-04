@@ -27,7 +27,9 @@ import { installLoop, loopSectionText } from './loop.js'
 import { installPatchHeal, readPatchState } from './patch.js'
 import { installDecode, DECODE_DEFAULTS } from './decode.js'
 import { installObserve, OBSERVE_DEFAULTS, summarizeRows } from './observe.js'
-import { installEdge, EDGE_DEFAULTS, summarizeEdge } from './edge.js'
+import { installEdge, EDGE_DEFAULTS, summarizeEdge, ensureRelayMin, ensureWiring } from './edge.js'
+import { installSelfcheck, runChecks, fixAll, readSelfcheck, renderSelfcheck } from './selfcheck.js'
+import { summarize as summarizePatch, healNow } from './patch.js'
 import { ruleCount } from './textpatch.js'
 
 // 闭环提示段：紧跟能力段之后（-99998），只放本会话实测出来的 1-3 条可执行提示。
@@ -87,6 +89,10 @@ export const DEFAULTS = {
   patchAutoheal: true,
   patchHealDelayMs: 10_000,
   patchHealIntervalMs: 6 * 60 * 60 * 1000,
+  // 自检层：开机 20s 后跑一次，之后每 30 分钟一次；能自修的顺手修（补丁/代理/接线）。
+  selfcheck: true,
+  selfcheckAutofix: true,
+  selfcheckMs: 30 * 60 * 1000,
   loopHint: true,
   // 压制层：题材命中时按学习档位下调 temperature / 抬 maxTokens（0=不动，最高 pressureMax）。
   pressureEnabled: true,
@@ -313,6 +319,30 @@ export function apply(ctx, config = {}) {
     warn(`边缘学习未接管：${error?.message || error}`)
   }
 
+  // 自检：注入 / 补丁 / 代理 / 接线 / 插件冲突 / 安全模式，收成一张表。
+  // 能自修的（补丁重打、拉代理、接回 provider）自动修，修不了的在表里给处理办法。
+  let selfcheck = null
+  if (cfg.selfcheck !== false) {
+    try {
+      selfcheck = installSelfcheck(ctx, {
+        home,
+        warn,
+        autoFix: cfg.selfcheckAutofix !== false,
+        intervalMs: cfg.selfcheckMs,
+        deps: {
+          patchSnapshot,
+          summarize: summarizePatch,
+          healNow,
+          ensureRelayMin,
+          ensureWiring,
+          wiringFile: `${home}/profiles/${process.env.DSH_PROFILE || 'web'}/cordis.patch.yml`,
+        },
+      })
+    } catch (error) {
+      warn(`自检未接管：${error?.message || error}`)
+    }
+  }
+
   // 逐请求观测：与压制层配对（压制决定发什么参数，观测记录发了之后结果如何）
   try {
     installObserve(ctx, {
@@ -457,6 +487,7 @@ export function apply(ctx, config = {}) {
     loop: loop ? loop.status() : null,
     pressure: pressure ? summarizePressure(home) : null,
     edge: summarizeEdge(home),
+    selfcheck: readSelfcheck(home),
     // 两层破甲的统一快照：注入（含文本层）+ 补丁
     layers: {
       // 以 state.json 为准：/purge off 之后返回值也要说关了，不能只看配置
@@ -470,4 +501,5 @@ export function apply(ctx, config = {}) {
   }
 }
 
+export { runChecks, fixAll, renderSelfcheck }
 export default { name, inject, apply, DEFAULTS }
