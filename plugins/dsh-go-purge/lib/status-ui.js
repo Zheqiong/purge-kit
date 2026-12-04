@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { loadCategories } from './categories.js'
+import { readState } from './store.js'
 import { loopStatus } from './loop.js'
 import { patchSnapshot, invalidatePatches } from './view.js'
 import { healNow, readPatchState } from './patch.js'
@@ -92,7 +93,7 @@ export function installStatusUI(ctx, deps) {
           variants: v.length,
           cats: c.length,
           steps: (() => {
-            const sem = readJson(path.join(purgeDir, 'semantic.json'), null)
+            const sem = readState(home, 'semantic.json')
             const when = sem && sem.at ? new Date(sem.at).toLocaleTimeString('zh-CN', { hour12: false }) : ''
             return [
               { label: '注入层', status: 'done', detail: `正文 ${(sizeOf(inject) / 1024).toFixed(1)} KB + 题材分类` },
@@ -229,9 +230,8 @@ export function installStatusUI(ctx, deps) {
         const policy = (() => {
           try { return readPolicy(home) } catch { return {} }
         })()
-        const raw = (() => {
-          try { return JSON.parse(fs.readFileSync(path.join(purgeDir, 'judge-learn.json'), 'utf8')) } catch { return {} }
-        })()
+        // 统一走状态层：默认值 { samples: [] } 与坏文件兜底在那里
+        const raw = readState(home, 'judge-learn.json')
         const last = hist[hist.length - 1]
         const blocked = hist.filter((h) => h.verdict === 'blocked').length
         const review = hist.filter((h) => h.verdict === 'review').length

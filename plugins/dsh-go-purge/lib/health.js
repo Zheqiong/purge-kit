@@ -4,6 +4,7 @@
 // 而 patch.js 为了拿 patchSnapshot 会 import view.js，view.js 又 import assemble.js ——
 // 直接互相 import 会形成 ESM 循环。这个模块只读一个 JSON 文件，谁都能安全 import。
 import fs from 'node:fs'
+import { readState as readStoreState } from './store.js'
 import path from 'node:path'
 import { purgeDir, dshHome } from './home.js'
 
@@ -18,11 +19,8 @@ export function statePath(home) {
 }
 
 function readState(home) {
-  try {
-    return JSON.parse(fs.readFileSync(statePath(home), 'utf8'))
-  } catch {
-    return {}
-  }
+  // 内部改走统一状态层；函数名保留，避免与调用处冲突
+  return readStoreState(home, 'patch-state.json')
 }
 
 /** 由自愈流程直接写入，省一次读盘。 */

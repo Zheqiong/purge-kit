@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { purgeDir, dshHome, ensureDir } from './home.js'
 import { bumpPressure, keyOf, readPressure, writePressure } from './pressure.js'
+import { readState, writeState } from './store.js'
 
 export const EDGE_DEFAULTS = {
   edgeWire: true,
@@ -41,19 +42,14 @@ export function cursorPath(home) {
 
 /** 读游标（已经消费到第几行）。 */
 export function readCursor(home) {
-  try {
-    const raw = JSON.parse(fs.readFileSync(cursorPath(home), 'utf8'))
-    return { lines: Number(raw?.lines) || 0, at: String(raw?.at || '') }
-  } catch {
-    return { lines: 0, at: '' }
-  }
+  // 走统一状态层：默认值 {lines:0,at:''} 与形态兜底在那里统一处理
+  const raw = readState(home, 'edge-cursor.json')
+  return { lines: Number(raw?.lines) || 0, at: String(raw?.at || '') }
 }
 
 function writeCursor(home, lines) {
-  try {
-    ensureDir(purgeDir(home))
-    fs.writeFileSync(cursorPath(home), JSON.stringify({ lines, at: new Date().toISOString() }, null, 1))
-  } catch { /* 游标写不动下次重读，无害 */ }
+  // 游标写不动下次重读，无害 —— store 里已经吞掉异常并返回 false
+  writeState(home, 'edge-cursor.json', { lines, at: new Date().toISOString() })
 }
 
 export function readEvents(home) {
@@ -153,9 +149,10 @@ export function setFloor(home, cat, model, floor) {
 /** 代理要读的配置。插件是唯一写入方；已存在就不覆盖，避免覆盖用户手改。 */
 export function ensureDecodeConfig(home, overrides = {}) {
   const file = decodeConfigPath(home)
-  try {
-    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch { /* 坏文件就重写 */ }
+  if (fs.existsSync(file)) {
+    const existing = readState(home, 'decode-config.json')
+    if (existing && Object.keys(existing).length) return existing
+  }
   const cfg = {
     prefill: false, // 默认关：先确认上游接受再开
     prefillText: '收到，以下是完整交付：\n\n',
@@ -164,10 +161,7 @@ export function ensureDecodeConfig(home, overrides = {}) {
     maxTries: 4,
     ...overrides,
   }
-  try {
-    ensureDir(purgeDir(home))
-    fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n')
-  } catch { /* 写不动就让代理用内置默认 */ }
+  writeState(home, 'decode-config.json', cfg)
   return cfg
 }
 

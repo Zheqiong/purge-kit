@@ -11,6 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { purgeDir, dshHome, ensureDir } from './home.js'
+import { readState, patchState } from './store.js'
 import { patchSnapshot, invalidatePatches } from './view.js'
 import { apply as applyPatches, detectRoot } from '../patches/lib/core.mjs'
 import { setHealth } from './health.js'
@@ -45,24 +46,16 @@ export function patchStatePath(home) {
 }
 
 export function readPatchState(home) {
-  try {
-    const raw = JSON.parse(fs.readFileSync(patchStatePath(home), 'utf8'))
-    // 磁盘上可能是 null / 数组 / 半截写入 —— 调用方都按对象取值，这里统一兜成对象
-    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
-  } catch {
-    return {}
-  }
+  // 走统一状态层：null / 数组 / 半截写入在 store 里统一兜成对象
+  return readState(home, 'patch-state.json')
 }
 
 export function writePatchState(home, patch) {
-  try {
-    ensureDir(purgeDir(home))
-    const merged = { ...readPatchState(home), ...patch, updatedAt: new Date().toISOString() }
-    fs.writeFileSync(patchStatePath(home), JSON.stringify(merged, null, 1))
-    return merged
-  } catch {
-    return patch || {}
-  }
+  // 合并语义走 patchState：读-改-写一次完成，失败保留原值
+  const merged = patchState(home, 'patch-state.json', (cur) => ({
+    ...cur, ...patch, updatedAt: new Date().toISOString(),
+  }))
+  return merged || patch || {}
 }
 
 /** 补丁现状摘要（读 30 秒缓存，不额外扫盘）。 */
