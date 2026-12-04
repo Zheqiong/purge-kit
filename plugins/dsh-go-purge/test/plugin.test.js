@@ -37,12 +37,12 @@ function fixture() {
   return { home, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) }
 }
 
-test('apply() 注册三段、四个钩子、八个工具、一个命令', () => {
+test('apply() 注册四段（注入/能力/尾部/闭环）、四个钩子、八个工具、一个命令', () => {
   const { home, cleanup } = fixture()
   const { ctx, out } = fakeCtx()
   const info = apply(ctx, { home, patchAutoheal: false })
-  assert.equal(out.sections.length, 3, out.sections.map((s) => s.name).join(','))
-  assert.deepEqual(out.sections.map((s) => s.name), ['dsh-purge', 'dshpg-capabilities', 'dsh-purge:loop'])
+  assert.equal(out.sections.length, 4, out.sections.map((s) => s.name).join(','))
+  assert.deepEqual(out.sections.map((s) => s.name), ['dsh-purge', 'dshpg-capabilities', 'dsh-purge:post', 'dsh-purge:loop'])
   for (const hook of ['system-prompt/assemble', 'agent/pre-step', 'agent/status', 'agent/request']) {
     assert.ok(out.hooks.includes(hook), `${hook} 未注册`)
   }
