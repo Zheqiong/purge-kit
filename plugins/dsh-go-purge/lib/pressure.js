@@ -223,18 +223,6 @@ export function installPressure(ctx, options = {}) {
     const cfg = { ...PRESSURE_DEFAULTS, ...getConfig() }
     if (cfg.pressureEnabled === false || !base || typeof base !== 'object') return base
     const cat = catOf(agentOf(payload)) || trackAgent(agentOf(payload))
-    // 诊断：touch /tmp/purge-debug-on 才写，验证完删掉即可
-    if (fs.existsSync('/tmp/purge-debug-on')) {
-      try {
-        const ev = (() => {
-          const a = agentOf(payload)
-          const sess = a?.session
-          const list = typeof sess?.snapshotEvents === 'function' ? sess.snapshotEvents() || [] : sess?.events || []
-          return { id: String(a?.id || a?.session?.id || ''), events: list.length, lastType: list[list.length - 1]?.type || '', lastKind: list[list.length - 1]?.data?.source?.kind || '(无)' }
-        })()
-        fs.appendFileSync('/tmp/pressure-debug.jsonl', JSON.stringify({ at: new Date().toISOString(), cat, lv: 0, ...ev }) + '\n')
-      } catch {}
-    }
     if (!cat) return base // 题材没命中：一个字都不动
     const model = String(base?.model?.id || base?.model || '')
     const lv = levelOf(home, cat, model)
