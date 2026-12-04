@@ -22,6 +22,7 @@ const { summarize } = await mod('lib/patch.js')
 const { loadCategories } = await mod('lib/categories.js')
 const { loopStatus } = await mod('lib/loop.js')
 const { summarizeRows } = await mod('lib/observe.js')
+const { summarizeEdge } = await mod('lib/edge.js')
 
 const injectPath = path.join(HOME, 'prompt-inject.md')
 const bytes = (() => { try { return fs.statSync(injectPath).size } catch { return 0 } })()
@@ -76,11 +77,28 @@ console.log(`[补丁层] ${patch.applied}/${patch.total} · 待打 ${patch.pendi
 console.log(`[分类层] ${cats} 条`)
 
 console.log(loop ? `[闭环  ] L${loop.stage} · ${loop.contexts} 上下文 · 切换 ${loop.switched}` : '[闭环  ] 未启用')
+const edge = summarizeEdge(HOME)
+{
+  // 边缘层三件事：代理在不在、provider 接没接、事件学没学
+  const wired = (() => {
+    try { return fs.readFileSync(path.join(HOME, 'profiles', 'web', 'cordis.patch.yml'), 'utf8').includes('127.0.0.1:47821') } catch { return false }
+  })()
+  let alive = false
+  try {
+    for (const n of fs.readdirSync('/proc')) {
+      if (!/^\d+$/.test(n)) continue
+      const c = fs.readFileSync(`/proc/${n}/cmdline`, 'utf8')
+      if (c.includes('relay-min.mjs') && !c.includes('bash')) { alive = true; break }
+    }
+  } catch { alive = false }
+  console.log(`[边缘  ] 代理 ${alive ? '在线' : '未运行'} · provider ${wired ? '已接代理' : '直连'} · 事件 ${edge.events}（待消费 ${edge.pending}）· 均分 ${edge.avg}`)
+  if (!wired && alive) console.log('         ⚠ 代理在跑但 provider 直连：请求不经过代理，改写不生效')
+}
 const req = summarizeRows(HOME)
 if (req) {
   console.log(`[请求  ] 近 ${req.rows} 次 · 平均可交付 ${req.avg} · 被拒 ${req.refused}${req.minT !== null ? ` · 最低温度 ${req.minT}` : ''}`)
 } else {
-  console.log('[请求  ] 暂无记录（restart 后随对话累积）')
+    console.log('[请求  ] 暂无记录（restart 后随对话累积）')
 }
 
 const problems = []

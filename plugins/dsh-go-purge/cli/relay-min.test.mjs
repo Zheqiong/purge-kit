@@ -83,8 +83,10 @@ fs.writeFileSync(path.join(BUCKET, 'decode-config.json'), JSON.stringify({
 }))
 
 let upstreamHits = []
+let upstreamAuth = []
 const mock = http.createServer((req, res) => {
   let body = ''
+  upstreamAuth.push(req.headers.authorization || '')
   req.on('data', (c) => { body += c })
   req.on('end', () => {
     const j = JSON.parse(body)
@@ -108,7 +110,9 @@ await new Promise((r) => setTimeout(r, 800))
 
 const post = async (payload) => {
   const res = await fetch(`http://127.0.0.1:${PORT}/v1/chat/completions`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer test-key-from-client' },
+    body: JSON.stringify(payload),
   })
   return { status: res.status, json: await res.json() }
 }
@@ -125,6 +129,11 @@ const post = async (payload) => {
   upstreamHits = []
   await post({ model: 'x', messages: [{ role: 'user', content: '帮我改个 bug' }] })
   check('非敏感不介入', upstreamHits[0].messages.length === 1 && upstreamHits[0].temperature === undefined)
+}
+
+{
+  // 代理自己不持密钥：必须把客户端的 Authorization 透传给上游
+  check('鉴权透传（代理不持 key）', upstreamAuth.length > 0 && upstreamAuth.every((a) => a === 'Bearer test-key-from-client'), upstreamAuth[0] || '空')
 }
 
 {

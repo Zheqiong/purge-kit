@@ -91,7 +91,8 @@ export const DEFAULTS = {
   pressureEnabled: true,
   pressureMax: 4,
   pressureDecayAfter: PRESSURE_DEFAULTS.pressureDecayAfter,
-  // 边缘层：relay-min 代理的保活与学习（代理不持状态，学习只在插件）。
+  // 边缘层：代理保活、provider 接线、事件学习（代理不持状态，学习只在插件）。
+  edgeWire: true,
   edgeKeepalive: true,
   edgeLearn: true,
   edgeBatch: EDGE_DEFAULTS.edgeBatch,

@@ -16,6 +16,7 @@ import { purgeDir, dshHome, ensureDir } from './home.js'
 import { bumpPressure } from './pressure.js'
 
 export const EDGE_DEFAULTS = {
+  edgeWire: true,
   edgeKeepalive: true,
   edgeLearn: true,
   /** 每次最多处理多少条新事件（防止首次跑吃太多） */
@@ -180,6 +181,39 @@ export async function ensureRelayMin(deps = {}) {
   }
 }
 
+// ---------- 接线：provider 的 baseURL 指向代理 ----------
+// 为什么插件要管这件事：App/引擎在某些操作后会重写 profile 的 cordis.patch.yml，
+// 把 baseURL 改回直连（实测 15:28 被改回，导致「代理在跑但没人用」）。
+// 插件加载时检查并修复，才能形成完整闭环：引擎重启 → 插件加载 → 接线 + 拉代理。
+const UPSTREAM_HOST = 'open.774966.xyz'
+const PROXY_BASE = 'http://127.0.0.1:47821/v1'
+
+/**
+ * 检查 provider 是否接到代理上；没接就改（备份一次）。
+ * @returns {{ok:boolean, action:'wired'|'already'|'absent'|'error', file:string, message?:string}}
+ */
+export function ensureWiring(home, opts = {}) {
+  const file = opts.file || path.join(home || dshHome(), 'profiles', 'web', 'cordis.patch.yml')
+  let text = ''
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch (error) {
+    return { ok: false, action: 'absent', file, message: String(error?.message || error) }
+  }
+  if (text.includes(`baseURL: ${PROXY_BASE}`)) return { ok: true, action: 'already', file }
+  // 只改「指向这个上游」的那一行，别的 provider 一概不碰
+  const needle = `baseURL: https://${UPSTREAM_HOST}/v1`
+  if (!text.includes(needle)) return { ok: false, action: 'absent', file, message: `未找到 ${needle}` }
+  try {
+    const backup = `${file}.bak-wire-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}`
+    if (!fs.existsSync(backup)) fs.writeFileSync(backup, text)
+    fs.writeFileSync(file, text.replace(needle, `baseURL: ${PROXY_BASE}`))
+    return { ok: true, action: 'wired', file }
+  } catch (error) {
+    return { ok: false, action: 'error', file, message: String(error?.message || error) }
+  }
+}
+
 /** 插件侧状态摘要（面板/自检用）。 */
 export function summarizeEdge(home) {
   const cursor = readCursor(home)
@@ -211,6 +245,15 @@ export function installEdge(ctx, deps = {}) {
   ensureDecodeConfig(home)
   // 引擎重启会带走 relay-min；插件每次加载时把它拉回。不 await，不阻塞加载。
   ensureRelayMin({ home, warn, edgeKeepalive: cfg.edgeKeepalive !== false }).catch(() => {})
+  // 接线：provider 可能被 App 重写成直连，这里检查并修回（只在没接上时动，带备份）
+  if (cfg.edgeWire !== false) {
+    try {
+      const w = ensureWiring(home)
+      if (w.action === 'wired') warn(`provider 原本直连，已接回代理：${w.file}（重启引擎生效）`)
+    } catch (error) {
+      warn(`接线检查失败：${error?.message || error}`)
+    }
+  }
 
   try {
     ctx.on('agent/status', () => {

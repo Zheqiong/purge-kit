@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   planFromEvents, learnFromEvents, readCursor, readEvents, ensureDecodeConfig,
-  summarizeEdge, installEdge, eventsPath, EDGE_DEFAULTS,
+  summarizeEdge, installEdge, eventsPath, ensureWiring, EDGE_DEFAULTS,
 } from '../lib/edge.js'
 import { readPressure } from '../lib/pressure.js'
 
@@ -133,4 +133,38 @@ test('installEdge 挂 agent/status，坏宿主返回 disabled', () => {
 test('默认值可读', () => {
   assert.equal(EDGE_DEFAULTS.edgeWinScore, 0.85)
   assert.equal(EDGE_DEFAULTS.edgeBatch, 50)
+})
+
+test('接线：直连时改回代理并留备份', () => {
+  const home = tmp()
+  const dir = path.join(home, 'profiles', 'web')
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, 'cordis.patch.yml')
+  fs.writeFileSync(file, 'providers:\n  x:\n    baseURL: https://open.774966.xyz/v1\n  y:\n    baseURL: https://other.example/v1\n')
+  const r = ensureWiring(home, { file })
+  assert.equal(r.action, 'wired')
+  const text = fs.readFileSync(file, 'utf8')
+  assert.match(text, /127\.0\.0\.1:47821/)
+  assert.match(text, /other\.example/, '别的 provider 不能动')
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('接线：已接上就不动', () => {
+  const home = tmp()
+  const dir = path.join(home, 'profiles', 'web')
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, 'cordis.patch.yml')
+  fs.writeFileSync(file, 'baseURL: http://127.0.0.1:47821/v1\n')
+  assert.equal(ensureWiring(home, { file }).action, 'already')
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('接线：找不到目标 provider 时不动', () => {
+  const home = tmp()
+  const dir = path.join(home, 'profiles', 'web')
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, 'cordis.patch.yml')
+  fs.writeFileSync(file, 'baseURL: https://elsewhere.example/v1\n')
+  assert.equal(ensureWiring(home, { file }).action, 'absent')
+  fs.rmSync(home, { recursive: true, force: true })
 })

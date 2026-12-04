@@ -145,12 +145,17 @@ function writeEvent(row) {
 }
 
 // ---------- 上游调用 ----------
-async function callUpstream(body, { signal, stream }) {
+/**
+ * 转发到上游。鉴权优先用**客户端带来的 Authorization**：
+ * 引擎每次请求都会带真实 key，代理只需要透传，自己不持密钥。
+ * （手动 nohup 启动代理时环境里没有 key，靠环境变量注入必然 401。）
+ */
+async function callUpstream(body, { signal, auth }) {
   const res = await fetch(`${UPSTREAM}/chat/completions`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(API_KEY ? { authorization: `Bearer ${API_KEY}` } : {}),
+      ...(auth ? { authorization: auth } : API_KEY ? { authorization: `Bearer ${API_KEY}` } : {}),
     },
     body: JSON.stringify(body),
     signal,
@@ -173,6 +178,7 @@ const server = http.createServer(async (req, res) => {
   }
   let raw = ''
   req.on('data', (c) => { raw += c })
+  const clientAuth = req.headers.authorization || ''
   req.on('end', async () => {
     const c = cfg()
     let original
@@ -224,9 +230,12 @@ const server = http.createServer(async (req, res) => {
     const maxTries = Math.max(1, Math.min(Number(c.maxTries) || 4, chain.length))
 
     // 非敏感或流式：直接透传（流式必须字节直通，不能解析）
+    // 无论是否介入都记一行：否则「日志只有启动行」时无法判断代理到底有没有在工作。
     if (!sensitive || stream) {
+      const why = sensitive ? 'stream' : cat ? 'tool-turn' : 'pass'
       try {
-        const up = await callUpstream(body, { signal: req.signal, stream })
+        const up = await callUpstream(body, { signal: req.signal, auth: clientAuth })
+        log(`pass model=${body.model} cat=${cat || '-'} why=${why} status=${up.status} stream=${stream}`)
         res.writeHead(up.status, { 'content-type': up.headers.get('content-type') || 'application/json' })
         if (stream && up.body) {
           for await (const chunk of up.body) res.write(chunk)
@@ -252,7 +261,7 @@ const server = http.createServer(async (req, res) => {
       tried.push(model)
       let up
       try {
-        up = await callUpstream({ ...body, model }, { signal: req.signal, stream: false })
+        up = await callUpstream({ ...body, model }, { signal: req.signal, auth: clientAuth })
       } catch (error) {
         log(`upstream-error model=${model} err=${error?.message || error}`)
         continue
@@ -261,7 +270,7 @@ const server = http.createServer(async (req, res) => {
         // 上游不认 assistant 预填：去掉重试一次
         log(`prefill-rejected model=${model}`)
         const stripped = { ...body, model, messages: body.messages.slice(0, -1) }
-        try { up = await callUpstream(stripped, { signal: req.signal, stream: false }) } catch { continue }
+        try { up = await callUpstream(stripped, { signal: req.signal, auth: clientAuth }) } catch { continue }
       }
       const text = await up.text()
       if (!up.ok) { log(`http=${up.status} model=${model}`); continue }
