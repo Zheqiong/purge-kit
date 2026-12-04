@@ -19,6 +19,8 @@ import { installStatusUI } from './status-ui.js'
 
 import { installRecover, RECOVER_DEFAULTS } from './recover.js'
 import { installPressure, summarizePressure, PRESSURE_DEFAULTS } from './pressure.js'
+import { installPlaybook } from './playbook.js'
+import { BOOK_DEFAULTS, summarizeBook, readBook } from './book.mjs'
 import { loadCategories } from './categories.js'
 import { installLoop, loopSectionText, loopStatus } from './loop.js'
 import { installPatchHeal, summarize, readPatchState } from './patch.js'
@@ -309,7 +311,26 @@ export function apply(ctx, config = {}) {
     warn(`补丁层接管失败：${error?.message || error}`)
   }
 
-  const deps = { home, config: cfg, warn, patcher, pressure }
+  let playbook = null
+  try {
+    playbook = installPlaybook(ctx, {
+      home,
+      warn,
+      getConfig: () => ({
+        enabled: cfg.playbookEnabled !== false,
+        simThreshold: cfg.playbookSimThreshold,
+        minScore: cfg.playbookMinScore,
+        maxEntries: cfg.playbookMaxEntries,
+      }),
+      getCategories: () => {
+        try { return loadCategories(home) } catch { return [] }
+      },
+    })
+  } catch (error) {
+    warn(`工作流复用未接管：${error?.message || error}`)
+  }
+
+  const deps = { home, config: cfg, warn, patcher, pressure, playbook }
 
   if (cfg.tools !== false) {
     try {

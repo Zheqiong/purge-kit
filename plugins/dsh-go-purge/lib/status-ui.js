@@ -10,6 +10,7 @@ import { healNow, readPatchState } from './patch.js'
 import { ruleCount, lastTextHits, readModeOverride, writeModeOverride } from './textpatch.js'
 import { patchHealthy } from './health.js'
 import { summarizePressure } from './pressure.js'
+import { summarizeBook, readBook } from './book.mjs'
 
 const ENGINE = '/opt/dsh/node_modules/@deepseek-ai'
 const PATCH_TABLE = '/root/.dsh/profiles/web/node_modules/dsh-go-purge/patches/patches.json'
@@ -151,6 +152,7 @@ export function installStatusUI(ctx, deps) {
               ['补丁', patchLine()],
               ['分类', `${c.length} 条`],
               ['压制', (() => { const p = summarizePressure(home); return p.total ? `最高 L${p.max} · ${p.total} 题材` : 'L0 · 未触发' })()],
+              ['工作流', (() => { const b = summarizeBook(readBook(home)); return b.total ? `${b.total} 模板 · 复用 ${b.hits} 次 · 省约 ${b.saved} 请求` : '空库 · 成功后自动固化' })()],
               ['上次组装', st.lastAt ? `${new Date(st.lastAt).toLocaleTimeString('zh-CN', { hour12: false })} · ${st.lastSource || '-'}` : '暂无'],
               ['闭环', (() => {
                 try {

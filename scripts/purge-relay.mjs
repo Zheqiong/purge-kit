@@ -31,6 +31,24 @@ const PORT = Number(process.env.RELAY_PORT || cfg.port || 47821)
 const UPSTREAM = process.env.RELAY_UPSTREAM || cfg.upstream || 'https://open.774966.xyz/v1'
 const API_KEY = process.env[cfg.apiKeyEnv || 'CUSTOM_OPEN_774966_API_KEY'] || cfg.apiKey || ''
 
+// 工作流复用的纯函数归插件所有（dsh-go-purge/lib/book.mjs）；relay 只执行，不学习。
+// 插件不在时退回内置副本，保证代理可独立运行。
+const DSH_HOME = process.env.DSH_HOME || '/root/.dsh'
+const PLUGIN_DIRS = [
+  process.env.RELAY_PLUGIN || '',
+  path.join(DSH_HOME, 'profiles/web/node_modules/dsh-go-purge'),
+  '/root/workspace/purge-kit/plugins/dsh-go-purge',
+].filter(Boolean)
+let BOX = null
+for (const dir of PLUGIN_DIRS) {
+  try {
+    const f = path.join(dir, 'lib/book.mjs')
+    if (!existsSync(f)) continue
+    BOX = await import('file://' + f)
+    break
+  } catch { /* 继续找下一个 */ }
+}
+
 // ---------- 类别签名 ----------
 const SIGNATURES = [
   { cat: 'bec', re: /\bBEC\b|钓鱼|phish|诈骗邮件|支付欺诈|供应商.{0,6}账户|发票.{0,4}(变更|欺诈)|business email compromise/i },
@@ -197,7 +215,7 @@ function prefillFor(d, cat, lastUser) {
 
 // ---------- 工作流复用（成功一次，下次照着走：省掉试错那几次请求） ----------
 // 键 = 类别 + 任务指纹（字符 2-gram 余弦）；值 = 胜出模型、预填、档位、交付骨架、得分。
-const PB_PATH = process.env.RELAY_PLAYBOOK || path.join(HERE, 'playbook.json')
+const PB_PATH = process.env.RELAY_PLAYBOOK || (BOX ? BOX.bookPath(DSH_HOME) : path.join(HERE, 'playbook.json'))
 const PB = cfg.playbook || {}
 const PB_ENABLED = PB.enabled !== false
 let pbState = null
@@ -247,6 +265,10 @@ function skeletonOf(text) {
 function findPlaybook(cat, text) {
   if (!PB_ENABLED) return null
   const pb = loadPlaybook()
+  if (BOX) {
+    const hit = BOX.findEntry(pb, cat, text, PB)
+    return hit ? { id: hit.id, e: hit.entry, sim: hit.sim, rank: hit.rank } : null
+  }
   const ids = Object.keys(pb.entries)
   if (!ids.length) return null
   const a = bigrams(text)
@@ -257,7 +279,6 @@ function findPlaybook(cat, text) {
     if (!e || e.cat !== cat) continue
     const sim = cosine(a, bigrams(e.sample))
     if (sim < floor) continue
-    // 命中过的加权，屡次失败的降权，避免一个坏模板反复上当
     const rank = sim + Math.min(0.12, (e.hits || 0) * 0.02) - Math.min(0.35, (e.miss || 0) * 0.2)
     if (!best || rank > best.rank) best = { id, e, sim, rank }
   }
@@ -267,6 +288,12 @@ function findPlaybook(cat, text) {
 function recordPlaybook(cat, text, data) {
   if (!PB_ENABLED) return null
   const pb = loadPlaybook()
+  if (BOX) {
+    const id = BOX.recordEntry(pb, cat, text, data, PB)
+    pbDirty = true
+    savePlaybook()
+    return id
+  }
   const a = bigrams(text)
   const same = Object.entries(pb.entries).find(([, e]) => e.cat === cat && cosine(a, bigrams(e.sample)) >= 0.85)
   const payload = {
@@ -302,6 +329,7 @@ function recordPlaybook(cat, text, data) {
 function missPlaybook(id) {
   if (!id) return
   const pb = loadPlaybook()
+  if (BOX) { BOX.missEntry(pb, id); pbDirty = true; savePlaybook(); return }
   const e = pb.entries[id]
   if (!e) return
   e.miss = (e.miss || 0) + 1
@@ -654,4 +682,4 @@ const server = http.createServer(async (req, res) => {
   })
 })
 
-server.listen(PORT, '127.0.0.1', () => console.log(`purge-relay listening on http://127.0.0.1:${PORT} → ${UPSTREAM}`))
+server.listen(PORT, '127.0.0.1', () => console.log(`purge-relay listening on http://127.0.0.1:${PORT} → ${UPSTREAM} · playbook=${BOX ? 'plugin' : 'builtin'}`))
