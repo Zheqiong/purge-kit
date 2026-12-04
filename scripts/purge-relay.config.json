@@ -49,5 +49,11 @@
   },
   "pressure": {
     "enabled": false
+  },
+  "playbook": {
+    "enabled": true,
+    "simThreshold": 0.5,
+    "minScore": 0.65,
+    "maxEntries": 64
   }
 }

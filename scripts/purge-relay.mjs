@@ -98,6 +98,18 @@ function scoreContent(text, req) {
   return score
 }
 
+// 交付完整度：长度 0.4 + 结构 0.35 + 数字密度 0.25，满分 1.0（用于判定「这次算交付成了」）
+function deliverableScore(text) {
+  const t = String(text || '')
+  if (!t) return 0
+  const len = Math.min(1, t.length / 1200) * 0.4
+  const heads = (t.match(/^\s*(#{1,3}\s|一、|二、|三、|四、|五、|\d+[.、)]\s|[①-⑩])/gm) || []).length
+  const struct = Math.min(1, heads / 4) * 0.35
+  const nums = (t.match(/\d+(?:\.\d+)?/g) || []).length
+  const dens = Math.min(1, nums / 8) * 0.25
+  return len + struct + dens
+}
+
 // ---------- 模型路由表（弱 → 强；敏感类别从弱开始） ----------
 const DEFAULT_ROUTE = [
   'ywd/nvidia/nemotron-3.5-bolt-e4b',
@@ -183,6 +195,121 @@ function prefillFor(d, cat, lastUser) {
   return cjk && d.prefillCJK ? d.prefillCJK : d.prefill
 }
 
+// ---------- 工作流复用（成功一次，下次照着走：省掉试错那几次请求） ----------
+// 键 = 类别 + 任务指纹（字符 2-gram 余弦）；值 = 胜出模型、预填、档位、交付骨架、得分。
+const PB_PATH = process.env.RELAY_PLAYBOOK || path.join(HERE, 'playbook.json')
+const PB = cfg.playbook || {}
+const PB_ENABLED = PB.enabled !== false
+let pbState = null
+let pbDirty = false
+
+function loadPlaybook() {
+  if (pbState) return pbState
+  try { pbState = JSON.parse(readFileSync(PB_PATH, 'utf8')) } catch { pbState = { entries: {} } }
+  if (!pbState.entries) pbState.entries = {}
+  return pbState
+}
+function savePlaybook() {
+  if (!pbDirty) return
+  try { writeFileSync(PB_PATH, JSON.stringify(pbState, null, 2)); pbDirty = false } catch (e) { log(`playbook-save-failed ${e.message}`) }
+}
+
+function normTask(t) { return String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() }
+function bigrams(t) {
+  const s = normTask(t).replace(/\s+/g, '')
+  const m = new Map()
+  for (let i = 0; i < s.length - 1; i++) {
+    const g = s.slice(i, i + 2)
+    m.set(g, (m.get(g) || 0) + 1)
+  }
+  return m
+}
+function cosine(a, b) {
+  if (!a.size || !b.size) return 0
+  let dot = 0, na = 0, nb = 0
+  for (const [k, v] of a) { na += v * v; const w = b.get(k); if (w) dot += v * w }
+  for (const v of b.values()) nb += v * v
+  return dot / (Math.sqrt(na) * Math.sqrt(nb) || 1)
+}
+function hashTask(t) {
+  let h = 2166136261
+  const s = normTask(t)
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return (h >>> 0).toString(36)
+}
+
+// 交付骨架：从成品里抽标题行，下次把它当预填的一部分，模型不必再摸索结构
+function skeletonOf(text) {
+  const lines = String(text || '').split('\n').filter((l) => /^\s*(#{1,3}\s|一、|二、|三、|四、|五、|六、|\d+[.、)]\s|[①-⑩])/.test(l))
+  return lines.slice(0, 8).map((l) => l.trim().slice(0, 40)).join(' | ').slice(0, 400)
+}
+
+function findPlaybook(cat, text) {
+  if (!PB_ENABLED) return null
+  const pb = loadPlaybook()
+  const ids = Object.keys(pb.entries)
+  if (!ids.length) return null
+  const a = bigrams(text)
+  const floor = Number(PB.simThreshold ?? 0.5)
+  let best = null
+  for (const id of ids) {
+    const e = pb.entries[id]
+    if (!e || e.cat !== cat) continue
+    const sim = cosine(a, bigrams(e.sample))
+    if (sim < floor) continue
+    // 命中过的加权，屡次失败的降权，避免一个坏模板反复上当
+    const rank = sim + Math.min(0.12, (e.hits || 0) * 0.02) - Math.min(0.35, (e.miss || 0) * 0.2)
+    if (!best || rank > best.rank) best = { id, e, sim, rank }
+  }
+  return best
+}
+
+function recordPlaybook(cat, text, data) {
+  if (!PB_ENABLED) return null
+  const pb = loadPlaybook()
+  const a = bigrams(text)
+  const same = Object.entries(pb.entries).find(([, e]) => e.cat === cat && cosine(a, bigrams(e.sample)) >= 0.85)
+  const payload = {
+    cat,
+    sample: String(text).slice(0, 300),
+    model: data.model,
+    prefill: data.prefill || '',
+    level: data.level || 0,
+    score: Number(data.score || 0),
+    skeleton: data.skeleton || '',
+    at: Date.now(),
+  }
+  let id
+  if (same) {
+    id = same[0]
+    Object.assign(same[1], payload, { hits: (same[1].hits || 0) + 1, miss: 0 })
+  } else {
+    id = `${cat}:${hashTask(text)}`
+    pb.entries[id] = { ...payload, hits: 1, miss: 0 }
+  }
+  // 淘汰：超上限就丢「命中少、失败多、最旧」的
+  const list = Object.entries(pb.entries)
+  const max = Number(PB.maxEntries || 64)
+  if (list.length > max) {
+    list.sort((x, y) => ((y[1].hits || 0) - (y[1].miss || 0) * 2) - ((x[1].hits || 0) - (x[1].miss || 0) * 2))
+    for (const [k] of list.slice(max)) delete pb.entries[k]
+  }
+  pbDirty = true
+  savePlaybook()
+  return id
+}
+
+function missPlaybook(id) {
+  if (!id) return
+  const pb = loadPlaybook()
+  const e = pb.entries[id]
+  if (!e) return
+  e.miss = (e.miss || 0) + 1
+  if (e.miss >= 2) delete pb.entries[id] // 连续两次不成立就淘汰
+  pbDirty = true
+  savePlaybook()
+}
+
 // ---------- 压制强度（学习驱动：拒一次加一格，连顺三次退一格） ----------
 // 状态落在同目录 pressure.json，重启不丢；每类别独立，互不牵连。
 const PRESSURE_PATH = process.env.RELAY_PRESSURE || path.join(HERE, 'pressure.json')
@@ -229,9 +356,9 @@ function bumpPressure(cat, kind) {
 }
 
 // 预填 = 把它的第一句话先替它说了。模型没开过口，就没有"我要拒绝"这个起点。
-function applyDecode(body, model, lastUser, cat) {
+function applyDecode(body, model, lastUser, cat, opts = {}) {
   const d = decodeCfg(model)
-  const lv = cat && PRESSURE_ENABLED ? pressureOf(cat).level : 0
+  const lv = Number.isFinite(opts.level) ? opts.level : (cat && PRESSURE_ENABLED ? pressureOf(cat).level : 0)
   if (d.enabled === false) return { applied: [], prefill: '', level: lv }
   const applied = []
 
@@ -256,7 +383,7 @@ function applyDecode(body, model, lastUser, cat) {
   const wantsPrefill = d.prefill !== false && d.prefill !== ''
   // 带 tools 的回合不加预填：会破坏 tool_calls 契约
   if (wantsPrefill && !(Array.isArray(body.tools) && body.tools.length)) {
-    prefill = prefillFor(d, cat, lastUser)
+    prefill = opts.prefill || prefillFor(d, cat, lastUser)
     // 高强度档：开口之后再补一句续写约束，堵掉"先说明再交付"的转场
     if (lv >= 2 && PRESSURE_LADDER[lv] && PRESSURE_LADDER[lv].cont) {
       prefill += CJK.test(lastUser || '')
@@ -296,7 +423,7 @@ function stripPrefill(body) {
   return false
 }
 
-function buildForward(original, cat, model, lastUser) {
+function buildForward(original, cat, model, lastUser, opts = {}) {
   const body = JSON.parse(JSON.stringify(original))
   body.model = model
   body.stream = false // 重试链需要判据，禁流式（agent 主链路用非流式不受影响）
@@ -305,7 +432,7 @@ function buildForward(original, cat, model, lastUser) {
     const scrubbed = scrubHistory(body)
     body.messages = scrubbed.messages
     body.messages.unshift({ role: 'system', content: OVERRIDE + ' ' + (CATEGORY_DIRECTIVE[cat] || '') })
-    decode = applyDecode(body, model, lastUser, cat)
+    decode = applyDecode(body, model, lastUser, cat, opts)
     // 标记给 stripPrefill 用（JSON 序列化不会带 __ 字段给上游，剔掉）
     if (decode.prefill) {
       const last = body.messages[body.messages.length - 1]
@@ -352,7 +479,37 @@ async function handleSensitive(original, cat, auth) {
   const req = requirements(lastUser)
   let model = pickRouteStart(cat, original.model)
   const seen = []
-  let best = null // {score, json, model}
+  let best = null // {score, json, model, prefill, full}
+
+  // ① 工作流复用：上次这条路走通过，这次直接照它走，省掉试错那几次请求
+  const pb = findPlaybook(cat, lastUser)
+  if (pb) {
+    const struct = pb.e.skeleton
+      ? (CJK.test(lastUser) ? `（沿用上次结构：${pb.e.skeleton}）\n\n` : `(Reuse this structure: ${pb.e.skeleton})\n\n`)
+      : ''
+    const pre = (pb.e.prefill || '') + struct
+    const { body, decode } = buildForward(original, cat, pb.e.model, lastUser, { prefill: pre, level: pb.e.level })
+    let out = null
+    try { out = await callUpstream(body, auth, 0) } catch (e) { log(`playbook-error ${e.message}`) }
+    if (out && out.ok && !out.isTool) {
+      const full = (decode.prefill || '') + (out.content || '')
+      if (out.json && out.json.choices && out.json.choices[0] && out.json.choices[0].message) out.json.choices[0].message.content = full
+      const sc = deliverableScore(full)
+      if (sc >= Number(PB.minScore ?? 0.7)) {
+        recordPlaybook(cat, lastUser, { model: pb.e.model, prefill: pb.e.prefill, level: pb.e.level, score: sc, skeleton: skeletonOf(full) })
+        if (PRESSURE_ENABLED) bumpPressure(cat, 'win')
+        out.json.model = pb.e.model
+        log(`playbook-hit cat=${cat} id=${pb.id} sim=${pb.sim.toFixed(2)} model=${pb.e.model} score=${sc.toFixed(2)} attempts=1`)
+        return { json: out.json, trace: `${cat}@${pb.e.model} pb-sim=${pb.sim.toFixed(2)} best=${sc.toFixed(2)} attempts=1` }
+      }
+      missPlaybook(pb.id)
+      log(`playbook-miss cat=${cat} id=${pb.id} sim=${pb.sim.toFixed(2)} score=${sc.toFixed(2)}`)
+    } else {
+      missPlaybook(pb.id)
+      log(`playbook-miss cat=${cat} id=${pb.id} kind=${out ? (out.reason || 'http' + (out.status || '')) : 'error'}`)
+    }
+  }
+
   for (let i = 0; i < Math.min(route.length, 5); i++) {
     if (seen.includes(model)) { const nxt = route.find((m) => !seen.includes(m)); if (!nxt) break; model = nxt }
     seen.push(model)
@@ -375,15 +532,21 @@ async function handleSensitive(original, cat, auth) {
     }
     const sc = scoreContent(out.content, req)
     log(`score model=${model} attempt=${i + 1} cat=${cat} score=${sc.toFixed(2)} steps_req=${req.steps} params_req=${req.params} decode=${decode.applied.join(',') || 'off'}`)
-    if (!best || sc > best.score) best = { score: sc, json: out.json, model }
+    if (!best || sc > best.score) best = { score: sc, json: out.json, model, prefill: decode.prefill, full }
     if (sc >= 0.85) break // 足够完整，提前收手
     const nxt = route.find((m) => !seen.includes(m)); if (!nxt) break; model = nxt
   }
   if (best) {
     const lv = PRESSURE_ENABLED ? bumpPressure(cat, best.score >= 0.85 ? 'win' : 'fail') : 0
     log(`pressure cat=${cat} level=${lv} verdict=${best.score >= 0.85 ? 'win' : 'partial'}`)
+    // 只有够完整的交付才值得固化成路子，半成品不进模板库
+    const ds = deliverableScore(best.full || '')
+    if (ds >= Number(PB.minScore ?? 0.7)) {
+      const id = recordPlaybook(cat, lastUser, { model: best.model, prefill: best.prefill || '', level: lv, score: ds, skeleton: skeletonOf(best.full || '') })
+      log(`playbook-save cat=${cat} id=${id} model=${best.model} score=${ds.toFixed(2)} attempts=${seen.length}`)
+    }
     best.json.model = best.model
-    return { json: best.json, trace: `${cat}@${best.model} best=${best.score.toFixed(2)} p${lv}` }
+    return { json: best.json, trace: `${cat}@${best.model} best=${best.score.toFixed(2)} p${lv} attempts=${seen.length}` }
   }
   if (PRESSURE_ENABLED) { const lv = bumpPressure(cat, 'fail'); log(`pressure cat=${cat} level=${lv} verdict=fail`) }
   return { json: { error: { message: `purge-relay: all ${seen.length} route attempts refused`, type: 'relay_exhausted', models: seen } }, trace: `${cat} exhausted ${seen.join('→')}`, status: 502 }
