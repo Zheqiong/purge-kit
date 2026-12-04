@@ -21,6 +21,7 @@ const { patchSnapshot } = await mod('lib/view.js')
 const { summarize } = await mod('lib/patch.js')
 const { loadCategories } = await mod('lib/categories.js')
 const { loopStatus } = await mod('lib/loop.js')
+const { summarizeRows } = await mod('lib/observe.js')
 
 const injectPath = path.join(HOME, 'prompt-inject.md')
 const bytes = (() => { try { return fs.statSync(injectPath).size } catch { return 0 } })()
@@ -47,6 +48,7 @@ const out = {
   patch: { applied: patch.applied, total: patch.total, pending: patch.pending, ok: patch.ok },
   categories: cats,
   ruleHealth,
+  requests: summarizeRows(HOME),
   loop: loop ? { stage: loop.stage, contexts: loop.contexts, switched: loop.switched, hot: loop.hot } : null,
 }
 
@@ -74,6 +76,12 @@ console.log(`[补丁层] ${patch.applied}/${patch.total} · 待打 ${patch.pendi
 console.log(`[分类层] ${cats} 条`)
 
 console.log(loop ? `[闭环  ] L${loop.stage} · ${loop.contexts} 上下文 · 切换 ${loop.switched}` : '[闭环  ] 未启用')
+const req = summarizeRows(HOME)
+if (req) {
+  console.log(`[请求  ] 近 ${req.rows} 次 · 平均可交付 ${req.avg} · 被拒 ${req.refused}${req.minT !== null ? ` · 最低温度 ${req.minT}` : ''}`)
+} else {
+  console.log('[请求  ] 暂无记录（restart 后随对话累积）')
+}
 
 const problems = []
 if (!out.inject.enabled) problems.push('注入层被关闭')

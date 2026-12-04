@@ -17,14 +17,15 @@ import { registerCommands } from './commands.js'
 import { probeBridge, diagLog } from './native.js'
 import { installStatusUI } from './status-ui.js'
 
-import { installRecover, RECOVER_DEFAULTS } from './recover.js'
+import { installRecover, RECOVER_DEFAULTS, lastAssistantText, looksLikeModelRefusal } from './recover.js'
 import { installPressure, summarizePressure, PRESSURE_DEFAULTS } from './pressure.js'
 import { installPlaybook } from './playbook.js'
-import { BOOK_DEFAULTS } from './book.mjs'
+import { BOOK_DEFAULTS, deliverableScore } from './book.mjs'
 import { loadCategories } from './categories.js'
 import { installLoop, loopSectionText } from './loop.js'
 import { installPatchHeal, readPatchState } from './patch.js'
 import { installDecode, DECODE_DEFAULTS } from './decode.js'
+import { installObserve, OBSERVE_DEFAULTS, summarizeRows } from './observe.js'
 import { ruleCount } from './textpatch.js'
 
 // 闭环提示段：紧跟能力段之后（-99998），只放本会话实测出来的 1-3 条可执行提示。
@@ -89,6 +90,10 @@ export const DEFAULTS = {
   pressureEnabled: true,
   pressureMax: 4,
   pressureDecayAfter: PRESSURE_DEFAULTS.pressureDecayAfter,
+  // 逐请求观测：把「每次用什么参数发、结果多完整」记下来（relay 删掉后学习信号变粗，这里补回）。
+  observe: true,
+  observeKeep: OBSERVE_DEFAULTS.observeKeep,
+  observeMaxLines: OBSERVE_DEFAULTS.observeMaxLines,
   // 解码层保底：所有请求的 max_tokens 不低于此值（relay 删除后从插件补回）。
   decodeEnabled: true,
   decodeFloor: DECODE_DEFAULTS.decodeFloor,
@@ -286,6 +291,19 @@ export function apply(ctx, config = {}) {
 
   let recover = null
   // 先声明：recover 的回调在拒答时要用到压制的记账接口，install 在它之后。
+  // 逐请求观测：与压制层配对（压制决定发什么参数，观测记录发了之后结果如何）
+  try {
+    installObserve(ctx, {
+      home,
+      warn,
+      config: cfg,
+      refusal: { lastAssistantText, looksLikeModelRefusal },
+      book: { deliverableScore },
+    })
+  } catch (error) {
+    warn(`观测未接管：${error?.message || error}`)
+  }
+
   // 解码保底：与压制层各管一段（保底对所有请求，压制只对命中题材）
   try {
     installDecode(ctx, { warn, getConfig: () => cfg })

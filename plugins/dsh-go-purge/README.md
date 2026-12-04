@@ -90,6 +90,16 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 
 ## 3. 四条按需
 
+### 逐请求观测 `lib/observe.js`
+
+`agent/request` 记下每次要发的参数（模型、温度、maxTokens、题材、档位），`agent/status` 结算时把
+本轮结果（可交付分、是否被拒）补到这些行上，落 `request-stats.jsonl`（默认留最近 500 行）。
+
+为什么要有：relay 曾在日志里逐请求记 `score=… decode=t=…`，压制层据此逐请求学习；
+删掉 relay 后只剩 recover 的「整轮判一次」，信号变粗、档位反应变慢。这一层把观测补回来。
+
+**补不回来的是「上游对每次请求的原始回复」**——那需要能读 messages/响应，插件层没有这个接缝。
+
 ### 解码保底 `lib/decode.js`
 
 所有请求的 `maxTokens` 不低于 `decodeFloor`（默认 4096），防止长交付被截断当成「拒绝」。
@@ -253,6 +263,9 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | `playbookSimThreshold` | `0.5` | 指纹相似阈值 |
 | `playbookMinScore` | `0.65` | 可交付分阈值 |
 | `playbookMaxEntries` | `64` | 库上限 |
+| `observe` | `true` | 逐请求观测开关 |
+| `observeKeep` | `50` | 每会话在内存里攒的请求条数 |
+| `observeMaxLines` | `500` | `request-stats.jsonl` 保留行数 |
 | `decodeEnabled` | `true` | 解码保底开关 |
 | `decodeFloor` | `4096` | 所有请求的 maxTokens 下限 |
 | `verbose` | `false` | 打日志 |
@@ -276,6 +289,8 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | `$DSH_HOME/dsh-purge/gate-history.jsonl` | 门禁历史 |
 | `$DSH_HOME/dsh-purge/judge-learn.json` | 判据纠正样本 |
 | `$DSH_HOME/dsh-purge/native-diag.log` | 桥接探针（排障用） |
+| `$DSH_HOME/dsh-purge/request-stats.jsonl` | 逐请求观测（模型/温度/maxTokens/题材/档位/结果分） |
+| `$DSH_HOME/dsh-purge/rule-health.json` | 规则命中率体检结果 |
 | `$DSH_HOME/dsh-purge/_legacy/` | 0.5.x 及以前的遗留状态（applied.json / tuning.json 等，插件已不读） |
 | `patches/patches.json` | 补丁表（包内，随插件走） |
 | `patches/patch-probe.json` | 最近一次探针结果（兼容旧脚本） |
@@ -336,12 +351,12 @@ node patches/purge-patch.mjs probe
 ## 12. 目录
 
 ```
-lib/                24 个模块（注入/文本/补丁/params/decode/压制/闭环/门禁/界面）
+lib/                25 个模块（注入/文本/补丁/params/decode/observe/压制/闭环/门禁/界面）
 lib/gate/           6 个门禁模块
 patches/            patches.json(57) + textpatch.json(53) + core.mjs + purge-patch.mjs(CLI) + gen-textpatch.mjs
 assets/             default-prompt.md(25240 B) + categories.json(4 条内置)
 cli/                24 个命令行工具（自检/门禁/测试套件/数据维护/变体生成），清单见 cli/README.md
-test/               13 组 82 项单测（装配冒烟 / schema / params / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
+test/               14 组 94 项单测（装配冒烟 / schema / params / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
 install.sh          装插件 + 补丁自检
 cordis.patch.yml    把插件插进宿主列表
 package.json        清单 + dshGo 界面声明
