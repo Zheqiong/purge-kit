@@ -14,6 +14,24 @@ purge-kit/   （= 插件包根，包名 dsh-go-purge）
 docs/         状态总览、插件详解、工程记录、边界结论
 ```
 
+## 两个版本
+
+这个仓库现在有两条线，装之前先选一个：
+
+| 分支 | 版本 | 定位 |
+|---|---|---|
+| `main` | 0.18.0 | **原版**：控制台、实时刷新、目标卡、scrub、知识库、自主决策、工具箱；机制最全，行为保持原样 |
+| [`pro`](https://github.com/Zheqiong/purge-kit/tree/pro) | 0.19.0 | **Pro 优化版**：在原版上加 profile 配置守护、在线模型探针（LLM A/B）、预设门控、换措辞重试；参考 dshgo-purge 的做法补齐工程短板 |
+
+两个版本**包名相同**（`dsh-go-purge`），同一时间只能装一个；切换就是重新 `dsh plugin add` 另一条分支再重启引擎。
+
+```sh
+# 原版
+dsh plugin --profile web add github:Zheqiong/purge-kit#main
+# Pro 优化版
+dsh plugin --profile web add github:Zheqiong/purge-kit#pro
+```
+
 ## 安装
 
 **方式一：下载即用（不需要 git、不需要联网到 GitHub）**
