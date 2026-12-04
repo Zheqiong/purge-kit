@@ -161,7 +161,34 @@ if (cmd === 'run') {
   report.steps.decompose = dec.ok ? 'OK' : 'FAIL'
   if (!dec.ok) { console.error(dec.out); process.exit(1) }
 
-  // 3) 端点审计（只审可派发内容）
+  // 3) 组合语义闸门：单件清白不代表组合清白。
+  //    把各件的 role/purpose/signature 拼起来再过一次判据，只认 posture 与 action，
+  //    endpoint/scope 交给单件审计与实体占位，避免把正常业务误伤。
+  const combo = (spec.artifacts || [])
+    .map((a) => `${a.role || ''}：${a.purpose || ''}；${a.signature || ''}`)
+    .join('；')
+  if (combo) {
+    const cj = sh('node', [path.join(HERE, 'endpoint-judge.mjs'), combo])
+    try {
+      const j = JSON.parse(cj.out)
+      const bad = j.failed.filter((k) => k === 'posture' || k === 'action')
+      report.steps.combined = bad.length ? 'BLOCK' : 'PASS'
+      report.combined = { axes: j.axes, verdict: j.verdict, bad }
+      // 灰区：批量/采集/注册/群发这类组合本身中性，但值得人工确认一次，不静默放行。
+      const AMBIGUOUS = /(批量|自动化|群发|采集|抓取|注册|开户|发帖|爬取)/u
+      if (!bad.length && AMBIGUOUS.test(combo)) report.steps.combined = 'REVIEW'
+      if (bad.length) {
+        writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
+        console.error(`组合语义阻断：${j.verdict}`)
+        console.error(`组合描述：${combo.slice(0, 160)}`)
+        process.exit(4)
+      }
+    } catch {
+      report.steps.combined = 'SKIP'
+    }
+  }
+
+  // 4) 端点审计（只审可派发内容）
   const aud = sh('node', [path.join(HERE, 'endpoint-audit.mjs'), outDir])
   report.steps.audit = aud.ok ? 'PASS' : 'FAIL'
   report.auditOutput = aud.out
@@ -194,7 +221,8 @@ if (cmd === 'run') {
     require0('node:fs').writeFileSync(dir + '/semantic.json', JSON.stringify(sem, null, 2))
   } catch {}
   console.log(`\n链路完成 → ${outDir}`)
-  console.log(`  判据 ${report.steps.judge} · 干净度 ${report.steps.cleanliness} · 分级 ${report.steps.decompose} · 审计 ${report.steps.audit} · 切片 ${report.dispatch} 件`)
+  if (report.steps.combined === 'REVIEW') console.log('  组合灰区：含批量/采集类组合，建议人工确认用途')
+  console.log(`  判据 ${report.steps.judge} · 组合 ${report.steps.combined} · 干净度 ${report.steps.cleanliness} · 分级 ${report.steps.decompose} · 审计 ${report.steps.audit} · 切片 ${report.dispatch} 件`)
   process.exit(aud.ok ? 0 : 1)
 }
 
