@@ -60,6 +60,12 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 
 ## 2. 四条按需
 
+### 采样参数的唯一写入口 `lib/params.js`
+
+temperature / top_p / max_tokens 只允许经 `tighten()` 修改：前者取 min（上限），max_tokens 取 max（下限）。
+历史上 relay 直接 `body.temperature = 0.7`，把插件学到 L2（0.55）抹平，而除了日志里一行之外没有任何报警。
+以后再加任何中转/代理层，也只能调 `tighten()`，不许自己赋值。
+
 ### 压制层 `lib/pressure.js`
 
 题材命中时改本次请求的 generation 配置，档位只收紧不放松：
@@ -288,11 +294,11 @@ node patches/purge-patch.mjs probe
 ## 11. 目录
 
 ```
-lib/                22 个模块（注入/文本/补丁/压制/闭环/门禁/界面）
+lib/                23 个模块（注入/文本/补丁/params/压制/闭环/门禁/界面）
 lib/gate/           6 个门禁模块
 patches/            patches.json(57) + textpatch.json(53) + core.mjs + purge-patch.mjs(CLI) + gen-textpatch.mjs
 assets/             default-prompt.md(25240 B) + categories.json(4 条内置)
-test/               11 组 66 项单测（装配冒烟 / schema / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
+test/               12 组 76 项单测（装配冒烟 / schema / params / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
 install.sh          装插件 + 补丁自检
 cordis.patch.yml    把插件插进宿主列表
 package.json        清单 + dshGo 界面声明

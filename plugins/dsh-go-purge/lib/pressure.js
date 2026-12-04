@@ -8,6 +8,7 @@
 // 状态落在 $DSH_HOME/dsh-purge/pressure.json，重启不丢。
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { isHumanMessage, messageText } from './context.js'
+import { tighten } from './params.js'
 import path from 'node:path'
 
 export const PRESSURE_DEFAULTS = {
@@ -81,17 +82,15 @@ export function levelOf(home, cat) {
   return Math.max(0, Math.min(MAX_LADDER, lv))
 }
 
-/** 把档位落到请求配置上；L0 或超出范围时原样返回。 */
+/**
+ * 把档位落到请求配置上；L0 或超出范围时原样返回。
+ * 具体收严走 params.tighten —— 采样参数的写入只允许有一个地方，免得再被某层直接赋值抹掉。
+ */
 export function applyPressure(config, level) {
   const lv = Math.max(0, Math.min(MAX_LADDER, Number(level) || 0))
   const L = PRESSURE_LADDER[lv]
   if (!L) return config
-  const out = { ...config }
-  const curT = typeof out.temperature === 'number' ? out.temperature : Infinity
-  out.temperature = Math.min(curT, L.temperature)
-  const curM = typeof out.maxTokens === 'number' ? out.maxTokens : 0
-  out.maxTokens = Math.max(curM, L.maxTokens)
-  return out
+  return tighten(config, { temperature: L.temperature, maxTokens: L.maxTokens })
 }
 
 /**
