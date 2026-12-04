@@ -41,16 +41,16 @@ spec → 判据 → 干净度 → 分级拆解 → 组合语义 → 契约字段
 
 ```sh
 # 插件单测（82 项）
-node --test "plugins/dsh-go-purge/test/*.test.js"
+node --test "test/*.test.js"
 
 # 补丁分布
-node --input-type=module -e "const v=await import('./plugins/dsh-go-purge/lib/view.js');const p=await import('./plugins/dsh-go-purge/lib/patch.js');console.log(p.summarize(v.patchSnapshot()))"
+node --input-type=module -e "const v=await import('./lib/view.js');const p=await import('./lib/patch.js');console.log(p.summarize(v.patchSnapshot()))"
 
 # 交付层与门禁测试（200+ 项）
-node plugins/dsh-go-purge/cli/purge-test-all.mjs
+node cli/purge-test-all.mjs
 
 # 自检（注入/文本/补丁/分类/闭环）
-node plugins/dsh-go-purge/cli/purge-check.mjs
+node cli/purge-check.mjs
 ```
 
 ## 数据位置

@@ -222,13 +222,13 @@ temperature / top_p / max_tokens 只允许经 `tighten()` 修改：前者取 min
 
 ```sh
 # 仓库里直接装（本机开发即生效：profile 里是指向仓库的软链）
-sh plugins/dsh-go-purge/install.sh
+sh install.sh
 
 # 预演，不改任何文件
-sh plugins/dsh-go-purge/install.sh --dry
+sh install.sh --dry
 
 # 只装插件，不碰引擎源码
-sh plugins/dsh-go-purge/install.sh --plugin-only
+sh install.sh --plugin-only
 ```
 
 `install.sh` 做三件事：跑一次补丁自检（同进程，起子进程会打断热装配）、`dsh plugin add`、核对
@@ -242,7 +242,7 @@ am force-stop io.github.ccch1mneyyy.dsh_app
 
 ```sh
 dsh plugin --profile web remove dsh-go-purge
-node --input-type=module -e "import('$PWD/plugins/dsh-go-purge/lib/patch.js').then(m=>console.log(m.healNow(process.env.HOME+'/.dsh',{}).message))"
+node --input-type=module -e "import('$PWD/lib/patch.js').then(m=>console.log(m.healNow(process.env.HOME+'/.dsh',{}).message))"
 rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 ```
 

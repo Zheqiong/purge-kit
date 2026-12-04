@@ -30,9 +30,9 @@
 需要 dsh-go 已装好、`dsh` 在 PATH 里。
 
 ```sh
-sh plugins/dsh-go-purge/install.sh            # 装插件 + 打补丁
-sh plugins/dsh-go-purge/install.sh --dry      # 只预演，什么都不改
-sh plugins/dsh-go-purge/install.sh --plugin-only   # 只装插件，不碰引擎源码
+sh install.sh            # 装插件 + 打补丁
+sh install.sh --dry      # 只预演，什么都不改
+sh install.sh --plugin-only   # 只装插件，不碰引擎源码
 ```
 
 装完要重启引擎。App 更新会重铺引擎包、把补丁冲掉，插件启动 10 秒后会自动补回来。
