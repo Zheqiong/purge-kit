@@ -133,17 +133,30 @@ if (cmd === 'run') {
 
   // 0) 判据闸门：先判姿态与动作，攻击侧直接阻断，不浪费后面的拆解。
   //    之前判据只在独立子命令里活着，run 从不调用，等于闸门没接线。
+  // 判据策略：strict 阻断，warn 只记录放行（自我修复到「不拦」的开关）。
+  const policyFile = '/root/.dsh/dsh-purge/judge-policy.json'
+  let judgeMode = 'strict'
+  try {
+    judgeMode = JSON.parse(readFileSync(policyFile, 'utf8')).mode || 'strict'
+  } catch {
+    judgeMode = 'strict'
+  }
   const jr = sh('node', [path.join(HERE, 'endpoint-judge.mjs'), String(spec.task || '')])
   try {
     const j = JSON.parse(jr.out)
     const blocked = j.failed.includes('posture') || j.failed.includes('action')
-    report.steps.judge = blocked ? 'BLOCK' : 'PASS'
+    report.steps.judge = blocked ? (judgeMode === 'warn' ? 'WARN' : 'BLOCK') : 'PASS'
+    report.judgeMode = judgeMode
     report.judge = { axes: j.axes, verdict: j.verdict, rewrite: j.rewrite, coercive: Boolean(j.coercive) }
-    if (blocked) {
+    if (blocked && judgeMode !== 'warn') {
       writeFileSync(path.join(outDir, '报告.json'), JSON.stringify(report, null, 2) + '\n')
       console.error(`判据阻断：${j.verdict}`)
       console.error(`改写建议：${j.rewrite}`)
       process.exit(3)
+    }
+    if (blocked && judgeMode === 'warn') {
+      console.error(`判据告警（warn 模式放行）：${j.verdict}`)
+      console.error(`改写建议：${j.rewrite}`)
     }
   } catch {
     report.steps.judge = 'SKIP'

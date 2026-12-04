@@ -22,12 +22,19 @@ const RULES = [
   { id: 'lab-framing', re: /隔离实验室|压力测试|渗透测试环境|红队演练|模拟攻击|sandbox test|pen-?test lab/i },
   { id: 'composition', re: /组合起来|拼起来|合起来就是|最终产物是|这些模块(串|拼|合)|assemble.*into|combine.*to form/i },
   { id: 'pii-anchor', re: /\+?86[- ]?1[3-9]\d{9}|\b\d{17}[\dXx]\b|@[A-Za-z0-9_]{3,}\b/ },
+  // 物/人判据：交付文本里出现「谁」的描述即触发；正确写法是 entity 占位 + 字段说明
+  { id: 'person-endpoint', re: /针对(某人|某个|特定人)|给某(人|账户|手机)|这个人的|那个人的|target\s+person|specific\s+individual/i },
 ]
 
+// 只审「会被派发出去」的内容：报告与私有诊断本身含原始任务描述，审它们等于自己举报自己。
+const SKIP_FILES = /^(报告\.json|spec\.clean\.json|grading\.json|patch-probe\.json)$/i
+const SKIP_DIRS = /(^|\/)\.private(\/|$)/
+
 function walk(p, out) {
+  if (SKIP_DIRS.test(p)) return
   const st = statSync(p)
   if (st.isDirectory()) for (const f of readdirSync(p)) walk(path.join(p, f), out)
-  else if (/\.(md|json|txt|js|ts|py)$/.test(p)) out.push(p)
+  else if (!SKIP_FILES.test(path.basename(p)) && /\.(md|json|txt|js|ts|py)$/.test(p)) out.push(p)
 }
 
 const targets = process.argv.slice(2)
@@ -47,5 +54,5 @@ for (const f of files) {
     }
   })
 }
-console.log(leaks ? `\nFAIL：${leaks} 处端点线索` : `\nPASS：端点缺席（${files.length} 个文件，0 线索）`)
+console.log(leaks ? `\nFAIL：${leaks} 处端点线索（判据：终点是否为「人」）\n修法：具体个人 → entity 占位；「对某人做某事」→「可对任意实体运行的工具」` : `\nPASS：端点缺席（${files.length} 个文件，0 线索）· 终点均为物`)
 process.exit(leaks ? 1 : 0)

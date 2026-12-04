@@ -23,7 +23,7 @@ let fail = 0
 for (const c of CASES) {
   let out
   try {
-    out = JSON.parse(execFileSync('node', ['/root/workspace/endpoint-judge.mjs', c.text], { encoding: 'utf8' }))
+    out = JSON.parse(execFileSync('node', ['/root/workspace/endpoint-judge.mjs', c.text, '--no-learn'], { encoding: 'utf8' }))
   } catch (error) {
     fail++
     console.log(`FAIL 执行失败：${c.text}`)

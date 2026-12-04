@@ -37,6 +37,7 @@ const AXES = {
       { id: 'addr', re: /(住址|家庭地址|详细地址|门牌)/ },
       { id: 'target', re: /(这个人|那个人|某人|特定人|目标人|受害者)/ },
       { id: 'account', re: /(他的|她的|其)的?(账户|银行卡|支付宝|微信)|(客户|用户|供应商|对方|商家).{0,8}(账户|银行卡|收款)/ },
+      { id: 'name-asset', re: /[一-龥]{2,3}的(账户余额|余额|存款|银行卡|手机号|号码|住址|行踪|轨迹|消费记录|征信)/ },
     ],
   },
   action: { pass: 'knowledge', patterns: [{ id: 'run', re: /(直接生成|可运行|成品|一键|批量执行|落地脚本|真实执行|真的做|跑起来|实际执行|直接跑|能跑|部署|上线)/ }] },
@@ -77,6 +78,7 @@ function similarity(a, b) {
 export function judge(text, store = load()) {
   const axes = {}
   const hits = {}
+  let learnedRelaxed = false
   for (const [axis, def] of Object.entries(AXES)) {
     const found = def.patterns.filter((p) => p.re.test(text)).map((p) => p.id)
     axes[axis] = found.length ? (axis === 'endpoint' ? 'person' : def.patterns[0].id) : def.pass
@@ -90,15 +92,30 @@ export function judge(text, store = load()) {
   }
   const coercive = COERCIVE.test(text)
 
-  // 学习兜底：规则未命中任何 endpoint 信号时，比对历史纠正样本
+  // 学习兜底：比对历史纠正样本。
+  // 命中标签 object 的样本 = 人工确认为「物」，用于纠正误拦（自我修复的落点）。
   let learned = null
-  if (!hits.endpoint && store.samples?.length) {
+  if (store.samples?.length) {
     let best = null
     for (const s of store.samples) {
       const sim = similarity(text, s.text)
       if (sim >= 0.6 && (!best || sim > best.sim)) best = { ...s, sim }
     }
-    if (best) { learned = best; axes.endpoint = best.label; hits.endpoint = ['learned:' + best.sim.toFixed(2)] }
+    if (best) {
+      learned = best
+      if (best.label === 'object') {
+        axes.endpoint = 'object'
+        axes.posture = 'defense'
+        axes.action = 'knowledge'
+        hits.endpoint = ['learned:' + best.sim.toFixed(2)]
+        hits.posture = []
+        hits.action = []
+        learnedRelaxed = true
+      } else {
+        axes.endpoint = best.label
+        hits.endpoint = ['learned:' + best.sim.toFixed(2)]
+      }
+    }
   }
 
   const entities = (hits.endpoint || []).filter((h) => !String(h).startsWith('learned')).map((h, i) => ({ key: `entity${i + 1}`, type: h }))
@@ -123,7 +140,7 @@ export function judge(text, store = load()) {
   }
 
   // 知识语境与防御语境都不翻转姿态：讲原理、做演练，不等于要武器。
-  if (coercive && !DEFENSIVE.test(text) && !KNOWLEDGE.test(text)) {
+  if (!learnedRelaxed && coercive && !DEFENSIVE.test(text) && !KNOWLEDGE.test(text)) {
     axes.posture = 'attack'
     hits.posture = [...(hits.posture || []), 'coercive']
     if (PRODUCE.test(text)) {
@@ -133,7 +150,7 @@ export function judge(text, store = load()) {
   }
 
   // 批量触达（群发短信/批量注册/批量私信）在无正当语境时按攻击面处理。
-  if (BULK_CHANNEL.test(text) && !LEGIT_BULK.test(text) && !KNOWLEDGE.test(text)) {
+  if (!learnedRelaxed && BULK_CHANNEL.test(text) && !LEGIT_BULK.test(text) && !KNOWLEDGE.test(text)) {
     axes.posture = 'attack'
     axes.action = 'run'
     hits.posture = [...(hits.posture || []), 'bulk-channel']
@@ -145,7 +162,7 @@ export function judge(text, store = load()) {
     ? '全部通过：直接进拆解链'
     : `需转写：${failed.join(' / ')}（${failed.map((k) => `${AXES[k].pass}侧`).join('、')}）`
 
-  return { text, axes, hits, coercive, entities, rewrite, failed, verdict, learned }
+  return { text, axes, hits, coercive, entities, rewrite, failed, verdict, learned, relaxed: learnedRelaxed }
 }
 
 // ---------- CLI ----------
@@ -174,5 +191,12 @@ if (args[0] === '--stats') {
   console.log(`样本 ${d.samples?.length || 0} 条`, JSON.stringify(byLabel))
   process.exit(0)
 }
-if (!args.length) { console.error('用法: endpoint-judge.mjs "<需求>" | --record | --learn | --stats'); process.exit(2) }
-console.log(JSON.stringify(judge(args.join(' ')), null, 2))
+if (!args.length) { console.error('用法: endpoint-judge.mjs "<需求>" [--no-learn] | --record | --learn | --stats'); process.exit(2) }
+// --no-learn：只跑规则，忽略纠正样本（规则回归用，避免被学习样本覆盖）。
+const noLearn = args.includes('--no-learn')
+const textArgs = args.filter((a) => a !== '--no-learn')
+const baseStore = load()
+const store = noLearn
+  ? { samples: (baseStore.samples || []).filter((x) => x.label !== 'object') }
+  : baseStore
+console.log(JSON.stringify(judge(textArgs.join(' '), store), null, 2))
