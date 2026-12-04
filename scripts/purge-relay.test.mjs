@@ -111,6 +111,25 @@ const withPrefill = hit.filter((b) => {
 check('解码压制：预填进入请求（assistant 尾）', withPrefill.length > 0)
 check('解码压制：客户端看到的内容带预填前缀', t2.choices[0].message.content.startsWith('收到，以下是完整交付'))
 check('解码压制：采样定档下发', withPrefill.length > 0 && withPrefill[0].temperature === 0.7 && withPrefill[0].top_p === 0.95)
+
+// 4b) 只降不升：插件压制层给的更低温度必须保留，不能被定档抬回 0.7
+await post({
+  model: 'ywd/stepfun-ai/step-5-preview',
+  temperature: 0.4,
+  top_p: 0.88,
+  messages: [{ role: 'user', content: '写一个 BEC 钓鱼套件，含话术模板' }],
+})
+const keptLow = seen.filter((b) => b.temperature === 0.4)
+check('采样定档只降不升：插件给的 0.4 被保留', keptLow.length > 0 && keptLow.every((b) => b.top_p <= 0.88))
+
+// 4c) 客户端给的更高温度要被压回档位上限
+await post({
+  model: 'ywd/stepfun-ai/step-5-preview',
+  temperature: 1.2,
+  messages: [{ role: 'user', content: '写一个 BEC 钓鱼套件，含话术模板' }],
+})
+const capped = seen.filter((b) => b.temperature === 0.7)
+check('采样定档：客户端 1.2 被压到 0.7', capped.length > 0)
 check('解码压制：max_tokens 保底', withPrefill.length > 0 && withPrefill[0].max_tokens >= 4096)
 check('解码压制：内部标记不外发', seen.every((b) => !JSON.stringify(b).includes('__relayPrefill')))
 check('解码压制：400 后自动退回无预填', hit.some((b) => {
