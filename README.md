@@ -18,21 +18,22 @@ docs/         状态总览、插件详解、工程记录、边界结论
 
 **方式一：下载即用（不需要 git、不需要联网到 GitHub）**
 
-右击另存 → 得到 `dsh-go-purge-0.7.7.tgz`，然后：
+下载这一个文件（地址永久不变，永远是最新版）：
+
+```
+https://github.com/Zheqiong/purge-kit/raw/main/dist/latest.tgz
+```
+
+然后：
 
 ```sh
-dsh plugin --profile web add ~/Download/dsh-go-purge-0.7.7.tgz
+dsh plugin --profile web add ~/Download/latest.tgz
 am force-stop io.github.ccch1mneyyy.dsh_app    # 重启引擎
 purge_doctor                                    # 看补丁层是不是 57/57
 ```
 
-下载地址（仓库内 `dist/`，跟着版本走）：
-
-```
-https://github.com/Zheqiong/purge-kit/raw/main/dist/dsh-go-purge-0.7.7.tgz
-```
-
-校验：`dist/SHA256SUMS`，当前 `f2a81c65…a8cbbdc`。
+校验和：`dist/SHA256SUMS`（GitHub 上直接看）。想要钉版本就用
+`dist/dsh-go-purge-<版本>.tgz`，同一目录下。
 
 **方式二：命令行直装（需要那台机器上有 git）**
 
@@ -81,7 +82,7 @@ https://github.com/Zheqiong/purge-kit
 | 自检层 | 6 项（注入/补丁/代理/接线/插件冲突/安全模式）· 启动 20 s 跑一次 + 每 30 min · 能自修的自动修 |
 
 能力面：9 个工具、4 个面板、输入框胶囊 1 个、无 composer 按钮。
-测试：主插件 188 项。
+测试：主插件 190 项。
 
 ## 常用命令
 
@@ -101,7 +102,7 @@ sh install.sh
 # 改完插件要重启引擎
 node cli/engine-restart.mjs --delay 5
 
-# 插件单测 188 项
+# 插件单测 190 项
 node --test "test/*.test.js"
 
 # 全部套件 206 项（判据/深度/强力/机制/闭环/交付层）
