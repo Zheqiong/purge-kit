@@ -311,6 +311,9 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | `playbookSimThreshold` | `0.5` | 指纹相似阈值 |
 | `playbookMinScore` | `0.65` | 可交付分阈值 |
 | `playbookMaxEntries` | `64` | 库上限 |
+| `edgeLearn` | `true` | 消费 relay-events 更新档位（学习只在插件） |
+| `edgeBatch` | `50` | 每次最多消费多少条新事件 |
+| `edgeWinScore` | `0.85` | 高分线：≥ 此分算成功，连顺退档 |
 | `observe` | `true` | 逐请求观测开关 |
 | `observeKeep` | `50` | 每会话在内存里攒的请求条数 |
 | `observeMaxLines` | `500` | `request-stats.jsonl` 保留行数 |
@@ -339,6 +342,9 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | `$DSH_HOME/dsh-purge/native-diag.log` | 桥接探针（排障用） |
 | `$DSH_HOME/dsh-purge/request-stats.jsonl` | 逐请求观测（模型/温度/maxTokens/题材/档位/结果分） |
 | `$DSH_HOME/dsh-purge/rule-health.json` | 规则命中率体检结果 |
+| `$DSH_HOME/dsh-purge/relay-events.jsonl` | 边缘代理写的事件（题材/档位/被拒/分数），插件读它学习 |
+| `$DSH_HOME/dsh-purge/decode-config.json` | 边缘代理的预填/路由配置（插件是唯一写入方） |
+| `$DSH_HOME/dsh-purge/edge-cursor.json` | 事件消费游标（防重复计分） |
 | `$DSH_HOME/dsh-purge/_legacy/` | 0.5.x 及以前的遗留状态（applied.json / tuning.json 等，插件已不读） |
 | `patches/patches.json` | 补丁表（包内，随插件走） |
 | `patches/patch-probe.json` | 最近一次探针结果（兼容旧脚本） |
@@ -399,12 +405,12 @@ node patches/purge-patch.mjs probe
 ## 12. 目录
 
 ```
-lib/                25 个模块（注入/文本/补丁/params/decode/observe/压制/闭环/门禁/界面）
+lib/                26 个模块（注入/文本/补丁/params/decode/observe/edge/压制/闭环/门禁/界面）
 lib/gate/           6 个门禁模块
 patches/            patches.json(57) + textpatch.json(53) + core.mjs + purge-patch.mjs(CLI) + gen-textpatch.mjs
 assets/             default-prompt.md(25240 B) + categories.json(4 条内置)
-cli/                24 个命令行工具（自检/门禁/测试套件/数据维护/变体生成），清单见 cli/README.md
-test/               14 组 94 项单测（装配冒烟 / schema / params / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
+cli/                26 个工具（自检/门禁/测试套件/数据维护/变体生成/relay-min），清单见 cli/README.md
+test/               16 组 105 项单测（装配冒烟 / schema / params / decode / observe / edge / loop / assemble / categories / gate / ops / book / health / pressure / textpatch）
 install.sh          装插件 + 补丁自检
 cordis.patch.yml    把插件插进宿主列表
 package.json        清单 + dshGo 界面声明

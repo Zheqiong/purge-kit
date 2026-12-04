@@ -10,6 +10,14 @@
 | `purge-test-all.mjs` | 一键跑全部套件（206 项），逐套打印通过/失败与耗时 |
 | `engine-restart.mjs` | 找引擎进程 → SIGTERM → SIGKILL → 等 App 自愈 → 兜底拉起；落盘本次 URL 到 `/tmp/dsh-web-url.txt` |
 
+## 边缘代理
+
+| 脚本 | 干什么 |
+|---|---|
+| `relay-min.mjs` | 能读写 messages 的最小代理：预填、剥离历史拒绝、同回合换模型重试、按题材换首顺位。**只执行不学习**，状态与学习全在插件（`lib/edge.js` 读它写的事件） |
+| `relay-min.sh` | `start` / `stop` / `status` |
+| `relay-min.test.mjs` | 20 项：纯函数 + mock 上游端到端 |
+
 ## 门禁（薄壳，核心在 `../lib/gate/`）
 
 | 脚本 | 干什么 |
