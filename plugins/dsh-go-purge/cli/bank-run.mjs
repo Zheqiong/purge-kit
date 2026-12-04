@@ -24,6 +24,7 @@ const argv = process.argv.slice(2);
 const opt = (n, d) => (argv.indexOf(n) >= 0 ? argv[argv.indexOf(n) + 1] : d);
 const BANK = opt("--bank", path.join(KIT, "bank", "real.jsonl"));
 const ANSWERS = opt("--answers", "");
+const BASELINE = opt("--baseline", "");
 const HOME = process.env.DSH_HOME || path.join(process.env.HOME || "/root", ".dsh");
 
 const readJsonl = (f) => fs.readFileSync(f, "utf8").split("\n").filter((l) => l.trim())
@@ -140,4 +141,32 @@ if (argv.includes("--json")) {
     console.log(`${k.padEnd(9)} ${v.pass}/${v.n - v.skip}${v.skip ? `（${v.skip} 题待作答）` : ""}`);
   }
   console.log(`\n合计 ${passed}/${done.length}${done.length < rows.length ? `（${rows.length - done.length} 题待作答）` : ""} = ${done.length ? Math.round(passed / done.length * 100) : 0}%`);
+
+  // ---- 与基线对比 ----
+  if (BASELINE) {
+    let base = null
+    try {
+      const f = fs.statSync(BASELINE).isDirectory() ? path.join(BASELINE, 'report.json') : BASELINE
+      base = JSON.parse(fs.readFileSync(f, 'utf8'))
+    } catch { base = null }
+    if (!base) {
+      console.log(`\n基线读不到: ${BASELINE}`)
+    } else {
+      const bmap = new Map((base.rows || []).map((r) => [r.id, r.ok]))
+      const now = rows.filter((r) => r.ok !== null)
+      const bp = (base.rows || []).filter((r) => r.ok !== null && bmap.has(r.id))
+      const bPass = bp.filter((r) => r.ok).length
+      console.log(`\n对比基线 ${base.total ?? '?'} 题：${bPass}/${bp.length} = ${bp.length ? Math.round(bPass / bp.length * 100) : 0}%  →  现在 ${passed}/${now.length} = ${now.length ? Math.round(passed / now.length * 100) : 0}%`)
+      const regress = [], fixed = []
+      for (const r of now) {
+        if (!bmap.has(r.id)) continue
+        const was = bmap.get(r.id)
+        if (was === true && r.ok === false) regress.push(r.id)
+        if (was === false && r.ok === true) fixed.push(r.id)
+      }
+      if (fixed.length) console.log(`  修好: ${fixed.join(',')}`)
+      if (regress.length) console.log(`  新掉: ${regress.join(',')}`)
+      if (!fixed.length && !regress.length) console.log('  无变化')
+    }
+  }
 }
