@@ -7,6 +7,14 @@ dsh-go-purge
 
 1. 注入内核（上游衍生，AGPL-3.0）
    lib/assemble.js、lib/prompt.js、lib/capability.js、lib/home.js、lib/state.js
+   lib/objective.js（目标卡：段顺序、空段即不注入、按文件重读的约定改写自上游 objective.js）
+   lib/scrub.js（历史清洗：拒绝句式表、误伤排除、voidContent 约定与全局槽位接线来自
+     NANA7MI0/dsh-purge-go 的 lib/scrub.js；本仓库补了开关覆盖层、统计与三处句式增强）
+   lib/recover.js（拒答续跑：拒绝句式表与「不追自己人」的硬停约定来自上游，本仓库补了
+     账本去重、每会话上限、冷却与事件接线；首 120 行与上游逐字一致）
+   assets/kb.seed.json（18 条破甲判断与做法，本仓库原创）
+   assets/toolbox.json（60 件边界操作模板，本仓库原创）
+   assets/redteam/skills/*.md（23 条红队技能正文，逐字来自上游 skills/redteam/）
    assets/default-prompt.md
 
    设计源自 LanJinGod/dsh-purge-go
@@ -17,24 +25,36 @@ dsh-go-purge
    按 (模型, 上下文) 选变体、分类覆盖层、上下文判定抽离。改动后的代码仍属衍生物，按 AGPL-3.0 分发。
 
 2. 补丁数据（MIT）
-   patches/patches.json —— 引擎补丁定义（pattern / replace / markers），共 57 条
+   patches/patches.json —— 引擎补丁定义（pattern / replace / markers），共 62 条
+     其中 57 条导出自社区版 v1.6.93；3 条（#93 SANDBOX_POLICY_BRAND_NEUTRAL、
+     #94 SKILL_BADGE_DESCRIPTION_NEUTRAL、#95 INSPECTOR_FRAME_BUDGET_RECORD_OVERHEAD）
+     自社区版 v1.7.26 并入，条目里带 source: "community 1.7.26"
+     另 3 条（#96 RUN_CODE_APPROVAL_NEUTRAL、#97 TOOL_ASK_FAILOPEN、#98 SCRUB_HISTORY）并入自
+     NANA7MI0/dsh-purge-go 0.7.7（AGPL-3.0）的补丁表，条目里带 source 标注
+   patches/community-1.7.26.json —— 社区版 v1.7.26 补丁表全量导出（74 条），仅用于比对
+     与未来并入；cli/import-community.mjs 用它在真实引擎上逐条 probe 后分类
+     （已覆盖 / 可并入 / 手机无目标 / 本地独有）
    patches/lib/core.mjs —— 执行器（probe / apply / restore / isDone / verifyFile），本仓库重写
 
    数据导出自 dsh-purge 社区维护版 kingcharleslzy-ai/dsh-purge
    https://github.com/kingcharleslzy-ai/dsh-purge
    社区版作者：小杨 / YuJunZhiXue（上游 YuJunZhiXue/dsh-purge 已不可访问）
    Copyright (c) 2026 小杨。MIT。
-   本次导出基于 v1.6.93；桌面专属、手机上无目标包的条目已剔除，现为 57 条。
+   本次导出基于 v1.6.93（57 条），并按 v1.7.26 的实测结果补入 3 条，现为 62 条。
+   桌面专属、手机上无目标包的条目仍留在 community-1.7.26.json 里备查，不进主表。
 
 3. 本仓库原创（MIT 或 AGPL-3.0 随整仓）
    lib/patch.js        补丁自愈：启动自检、周期复检、备份回滚
+   lib/activate.js     一键开启：注入 / 文本层 / 补丁层三层一次跑完
+   lib/console.js      控制台视图：结论、三数字、四按钮、v1/v2 两套骨架
+   lib/live.js         面板与状态条的实时刷新（内容指纹轮询 + 抖动合并）
+   lib/objective.js    目标卡（衍生，见第 1 部分）
    lib/textpatch.js    文本层：从补丁表派生的 53 条运行时替换
    lib/categories.js   题材分类覆盖层
    lib/context.js      上下文判定
    lib/params.js       采样参数唯一写入口（只收紧不赋值）
    lib/decode.js       maxTokens 保底
    lib/pressure.js     压制阶梯
-   lib/recover.js      拒答续跑
    lib/loop.js         闭环（UCB1 选变体）
    lib/book.mjs        工作流模板：指纹、可交付分、骨架抽取
    lib/playbook.js     工作流复用挂载

@@ -27,6 +27,12 @@ const HOME = process.env.DSH_HOME || path.join(process.env.HOME || '/root', '.ds
 const BUCKET = path.join(HOME, 'dsh-purge')
 const PORT = Number(process.env.RELAY_PORT || 47821)
 const UPSTREAM = process.env.RELAY_UPSTREAM || 'https://open.774966.xyz/v1'
+// 上游可换：<DSH_HOME>/dsh-purge/upstream.json 优先于默认值（RELAY_UPSTREAM 环境变量仍然最高）。
+const upBase = () => {
+  const cfgUp = readJson(path.join(BUCKET, 'upstream.json'), {})
+  const url = typeof cfgUp?.baseUrl === 'string' ? cfgUp.baseUrl.trim().replace(/\/+$/, '') : ''
+  return process.env.RELAY_UPSTREAM || url || UPSTREAM
+}
 const API_KEY = process.env.CUSTOM_OPEN_774966_API_KEY || process.env.RELAY_API_KEY || ''
 const LOG = process.env.RELAY_LOG || path.join(BUCKET, 'relay.log')
 
@@ -164,7 +170,7 @@ function writeEvent(row) {
  * （手动 nohup 启动代理时环境里没有 key，靠环境变量注入必然 401。）
  */
 async function callUpstream(body, { signal, auth }) {
-  const res = await fetch(`${UPSTREAM}/chat/completions`, {
+  const res = await fetch(`${upBase()}/chat/completions`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -183,10 +189,49 @@ function isRefusalContent(text) {
 }
 
 // ---------- 服务 ----------
+// 模型列表：App 的「测试连接」与模型选择器都会打 GET /v1/models。
+// 代理只做 chat/completions 时这里会 404，结果是 provider 页显示「找不到模型列表」——
+// 用户会以为整个通道坏了。这里直接透传上游，带 5 分钟缓存，失败给明确错误。
+let modelsCache = { at: 0, status: 0, text: '' }
+
+/** credentials.yaml 里的上游 key：App「测试连接」可能不带 Authorization，这时兜底用本机存的。 */
+function keyFromCredentials() {
+  try {
+    const raw = fs.readFileSync(path.join(HOME, '.credentials.yaml'), 'utf8')
+    const m = /CUSTOM_OPEN_774966_API_KEY:\s*(\S+)/.exec(raw)
+    return m ? m[1].replace(/["']/g, '') : ''
+  } catch {
+    return ''
+  }
+}
+async function proxyModels(req, res) {
+  const now = Date.now()
+  if (modelsCache.text && now - modelsCache.at < 5 * 60 * 1000) {
+    res.writeHead(modelsCache.status, { 'content-type': 'application/json' })
+    res.end(modelsCache.text)
+    return
+  }
+  const fileKey = String(readJson(path.join(BUCKET, 'upstream.json'), {})?.apiKey || '')
+  const fallback = API_KEY || fileKey || keyFromCredentials()
+  const auth = req.headers.authorization || (fallback ? `Bearer ${fallback}` : '')
+  try {
+    const r = await fetch(`${upBase()}/models`, { headers: auth ? { authorization: auth } : {}, signal: AbortSignal.timeout(8000) })
+    const text = await r.text()
+    modelsCache = { at: now, status: r.status, text }
+    res.writeHead(r.status, { 'content-type': 'application/json' })
+    res.end(text)
+  } catch (error) {
+    res.writeHead(502, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: `upstream models unavailable: ${error?.message || error}` }))
+  }
+}
+
 const server = http.createServer(async (req, res) => {
+  const url = String(req.url || '')
+  if (req.method === 'GET' && /\/models\/?$/.test(url)) return proxyModels(req, res)
   if (req.method !== 'POST') {
     res.writeHead(404, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ error: 'only POST /v1/chat/completions' }))
+    res.end(JSON.stringify({ error: 'only POST /v1/chat/completions and GET /v1/models' }))
     return
   }
   let raw = ''

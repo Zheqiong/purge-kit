@@ -5,8 +5,8 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 | | 层 | 挂载点 | 现状 |
 |---|---|---|---|
 | 常驻 | 注入层 | `system-prompt/assemble` waterfall | 正文 14.1 KB，9 个模型族变体，11 条分类，按 (模型, 上下文) 选 |
-| 常驻 | 文本层 | 同一个 waterfall | 53 条运行时替换，`auto` 模式下补丁层健康时不介入 |
-| 常驻 | 补丁层 | 引擎源码 57 条 | 启动 10 秒自检、每 6 小时复检，缺的自己补 |
+| 常驻 | 文本层 | 同一个 waterfall | 57 条运行时替换，`auto` 模式下补丁层健康时不介入 |
+| 常驻 | 补丁层 | 引擎源码 62 条 | 启动 10 秒自检、每 6 小时复检，缺的自己补 |
 | 按需 | 压制层 | `agent/status` + `agent/request` | 5 档（L0–L4），按题材学习，只收紧不放松 |
 | 按需 | 拒答续跑 | `agent/status` | 判定被拒后追一句拉回任务，每会话上限 2 次 |
 | 按需 | 闭环 | `agent/status` | UCB1 选变体，按 模型×上下文 记账 |
@@ -27,7 +27,7 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 | 维度 | 一般做法 | 这里 |
 |---|---|---|
 | 提示词 | 正则逐句改写系统提示 | 走官方 `system-prompt/assemble`，整段替换并丢弃官方身份段；**首尾夹击**：正文挂在最前（-100000），收尾指令挂在所有官方段之后（5100） |
-| 引擎层 | 打补丁，引擎升级就失效 | 补丁 + **文本层兜底**（补丁被冲掉时 53 条替换照常生效）+ **自愈**（启动 10 s 自检、6 h 复检、缺了自动重打并备份回滚） |
+| 引擎层 | 打补丁，引擎升级就失效 | 补丁 + **文本层兜底**（补丁被冲掉时 57 条替换照常生效）+ **自愈**（启动 10 s 自检、6 h 复检、缺了自动重打并备份回滚） |
 | 适配 | 一份正文打天下 | 9 个模型族变体（20 个模型映射过去）按 (模型, 上下文) 选；11 条题材分类在组装时重算 |
 | 反馈 | 无 | 拒答 → `recover` 追一句拉回；同题材累计 → 压制档位 +1（L0–L4 收温度）；你的下一条消息当评分卡 → UCB1 换变体；成功交付 → 固化骨架供下次复用 |
 | 交付 | 无 | `purge_judge` / `purge_deliver` 八轴判据 + 契约/行为/端点审计（只在主动调用时跑，不占日常 token） |
@@ -63,7 +63,7 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 
 ### 文本层
 
-`lib/textpatch.js` + `patches/textpatch.json`（53 条，由 `patches/gen-textpatch.mjs` 从补丁表派生）。
+`lib/textpatch.js` + `patches/textpatch.json`（57 条，由 `patches/gen-textpatch.mjs` 从补丁表派生）。
 在同一个 waterfall 上对官方段文本做精确替换，所以引擎升级冲掉源码补丁时仍然生效。
 
 模式三档，落盘 `$DSH_HOME/dsh-purge/textpatch-mode.txt`：
@@ -76,7 +76,7 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 
 ### 补丁层
 
-`patches/patches.json` 57 条，`patches/lib/core.mjs` 是纯函数库（probe / apply / restore / verify）。
+`patches/patches.json` 62 条，`patches/lib/core.mjs` 是纯函数库（probe / apply / restore / verify）。
 `lib/patch.js` 把执行器收进插件生命周期：
 
 - 启动后延迟 10 秒自检，之后每 6 小时复检，只打 `hits > 0` 的补丁
@@ -286,10 +286,10 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | 元素 | id | 内容 |
 |---|---|---|
 | 输入框胶囊 | `purge-strip` | `破甲 2层 · N变体 · N分类`，60 秒刷新 |
-| 面板 | `purge-panel` | 核心 10 行（注入/文本/变体/补丁/分类/压制/工作流/上次组装/闭环/当前模型）、引擎 4 行、步骤条 5 层、3 个动作 |
-| 面板 | `purge-gate` | 最近一次结论、模式与阈值、记录数、纠正样本、最近 5 次 |
-| 面板 | `purge-cats` | 分类条目：编号、id、别名、路由 |
-| 面板 | `purge-variants` | byModel 映射与文件体积 |
+| 面板 | `purge-panel` | 控制台（门禁已并入「门禁」页签） | 控制台：一句话结论（坏在哪 + 点哪个按钮）+ 注入/补丁/分类三个数字 + 4 个动作（重读/一键注入/开关注入/补丁自愈）；下面三页签「分层 / 明细 / 运行时」放原来的 10 行核心、5 步步骤条与引擎信息。老 App（不认 `tabs`）自动退回 v1 平铺。数据跟随文件变化：正文 / `state.json` / `patch-state.json` / `selfcheck.json` 一动就重推，60 秒兜底；补丁探针缓存 15 秒，点「重读」立刻重扫 |
+
+
+
 | 动作 | 无 | 边缘层的 relay-min 由插件保活（60s 探活，掉了自己拉起），provider 的 baseURL 指回本地代理 |
 
 `purge-panel` 的三个按钮：刷新 / 跑探针（同进程自检 + 按需自愈）/ 文本层模式（循环 `auto → always → off`）。
@@ -301,7 +301,7 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | 工具 | 干什么 |
 |---|---|
 | `purge_status` | 三层状态：注入（开关/字节/来源/变体/压掉的官方段）、文本（规则数/命中）、补丁（分布/待打/自愈），带 `verdict` 与 `summary` |
-| `purge_apply` | 开启并确保正文存在，`force` 覆盖重写 |
+| `purge_apply` | 一键开启三层：开注入 + 补正文（`force` 覆盖）+ 补丁探针/重打；返回 `restartRequired` 与逐层 `stages` |
 | `purge_revert` | 关闭，正文备份到 `dsh-purge/backups/` |
 | `purge_prompt` | `show` / `set` / `reset` / `use` / `default` / `map` |
 | `purge_category` | `list` / `add` / `rm` / `on` / `off` / `reset` / `bake` |
@@ -408,7 +408,7 @@ node patches/purge-patch.mjs probe
 # 注意：引擎每次启动都生成新的 launch token，脚本拉起后 App 需重连一次
 ```
 
-**每次更新 App 后**：引擎包被重铺，57 条补丁归零。插件启动 10 秒后自查并补回来，
+**每次更新 App 后**：引擎包被重铺，62 条补丁归零。插件启动 10 秒后自查并补回来，
 `patch-state.json` 的 `restartRequired` 会置 true，重启一次生效。面板「跑探针」也能立刻触发。
 
 ---
@@ -460,7 +460,7 @@ package.json        清单 + dshGo 界面声明
 | 部分 | 来源 |
 |---|---|
 | 注入内核（`lib/assemble.js` / `prompt.js` / `capability.js` / `home.js` / `state.js`、`assets/default-prompt.md`） | LanJinGod/dsh-purge-go，AGPL-3.0；本仓库重写 waterfall、加变体与分类层，仍属衍生物 |
-| 补丁数据（`patches/patches.json` 57 条） | dsh-purge 社区维护版（kingcharleslzy-ai/dsh-purge，MIT）导出的数据；执行器 `patches/lib/core.mjs` 为本仓库重写 |
+| 补丁数据（`patches/patches.json` 62 条） | dsh-purge 社区维护版（kingcharleslzy-ai/dsh-purge，MIT）导出的数据；执行器 `patches/lib/core.mjs` 为本仓库重写 |
 | 补丁自愈 / 文本层 / 压制 / 闭环 / 工作流复用 / 门禁 / params / decode / 界面 / `cli/` / `test/` | 本仓库原创 |
 
 许可 **AGPL-3.0**（因注入内核是 AGPL 衍生作品，传染性覆盖整仓；补丁数据本身是 MIT，

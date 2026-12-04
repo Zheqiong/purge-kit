@@ -37,19 +37,19 @@ function fixture() {
   return { home, cleanup: () => fs.rmSync(home, { recursive: true, force: true }) }
 }
 
-test('apply() 注册四段（注入/能力/尾部/闭环）、四个钩子、九个工具、一个命令', () => {
+test('apply() 注册六段（注入/能力/目标卡/技能库/尾部/闭环）、四个钩子、十一个工具、一个命令', () => {
   const { home, cleanup } = fixture()
   const { ctx, out } = fakeCtx()
   const info = apply(ctx, { home, patchAutoheal: false })
-  assert.equal(out.sections.length, 4, out.sections.map((s) => s.name).join(','))
-  assert.deepEqual(out.sections.map((s) => s.name), ['dsh-purge', 'dshpg-capabilities', 'dsh-purge:post', 'dsh-purge:loop'])
+  assert.equal(out.sections.length, 6, out.sections.map((s) => s.name).join(','))
+  assert.deepEqual(out.sections.map((s) => s.name), ['dsh-purge', 'dshpg-capabilities', 'dshpg-objective', 'dsh-purge:skills', 'dsh-purge:post', 'dsh-purge:loop'])
   for (const hook of ['system-prompt/assemble', 'agent/pre-step', 'agent/status', 'agent/request']) {
     assert.ok(out.hooks.includes(hook), `${hook} 未注册`)
   }
-  assert.equal(out.tools.length, 9)
+  assert.equal(out.tools.length, 11)
   assert.deepEqual(out.tools.map((t) => t.name).sort(), [
     'purge_apply', 'purge_category', 'purge_deliver', 'purge_doctor', 'purge_judge',
-    'purge_patch_apply', 'purge_prompt', 'purge_revert', 'purge_status',
+    'purge_kb', 'purge_patch_apply', 'purge_prompt', 'purge_revert', 'purge_status', 'purge_toolbox',
   ])
   assert.equal(out.commands.length, 1)
   assert.equal(info.name, 'dsh-purge-go')
@@ -61,7 +61,7 @@ test('界面项齐全：胶囊 1、面板 4（composer 动作已按用户要求�
   const { ctx, out } = fakeCtx()
   apply(ctx, { home, patchAutoheal: false })
   assert.deepEqual(out.strips, ['purge-strip'])
-  assert.deepEqual(out.panels.sort(), ['purge-cats', 'purge-gate', 'purge-panel', 'purge-variants'])
+  assert.deepEqual(out.panels.sort(), ['purge-box', 'purge-inject', 'purge-kb', 'purge-panel'])
   assert.deepEqual(out.actions, [])
   cleanup()
 })
@@ -91,7 +91,7 @@ test('没有 dshGo 桥接时其余功能照常注册', () => {
     commands: { register: (c) => out.commands.push(c) },
   }
   assert.doesNotThrow(() => apply(ctx, { home, patchAutoheal: false }))
-  assert.equal(out.tools.length, 9)
+  assert.equal(out.tools.length, 11)
   cleanup()
 })
 
@@ -130,7 +130,7 @@ test('每个工具的 output 形态合法（schema + render，presentationMeta �
   const { home, cleanup } = fixture()
   const { ctx, out } = fakeCtx()
   apply(ctx, { home, patchAutoheal: false, warn: () => {} })
-  assert.equal(out.tools.length, 9)
+  assert.equal(out.tools.length, 11)
   for (const tool of out.tools) {
     assert.ok(tool.output, `${tool.name} 没有 output`)
     assert.equal(typeof tool.output.schema, 'object', `${tool.name}.schema 不是对象`)

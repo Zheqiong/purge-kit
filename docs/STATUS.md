@@ -9,8 +9,8 @@
 | 注入层 | `lib/assemble.js` + `lib/prompt.js` | 正文 14473 B，9 个模型族变体，byModel 20 映射 / byModelContext 6 映射 |
 | 分类层 | `lib/categories.js` + `categories.json` | 11 条（内置 4 + 覆盖层 8，按 id 合并），组装时按标记块重算 |
 | 解码保底 | `lib/decode.js` | 所有请求 maxTokens ≥ 4096；与压制层共用 `tighten` |
-| 文本层 | `lib/textpatch.js` + `patches/textpatch.json` | 53 条规则，`auto` 模式；补丁健康时不介入 |
-| 补丁层 | `lib/patch.js` + `patches/lib/core.mjs` | 57/57 applied，启动 10 s 自检 + 6 h 复检 |
+| 文本层 | `lib/textpatch.js` + `patches/textpatch.json` | 57 条规则，`auto` 模式；补丁健康时不介入 |
+| 补丁层 | `lib/patch.js` + `patches/lib/core.mjs` | 63/63 applied，启动 10 s 自检 + 6 h 复检 |
 | 压制层 | `lib/pressure.js` + `lib/params.js` | 5 档（L0–L4），按题材学习，落 `pressure.json`；采样参数只经 `tighten()` 收缩 |
 | 拒答续跑 | `lib/recover.js` | 9 组正则，每会话上限 2、冷却 60 s |
 | 闭环 | `lib/loop.js` | UCB1(c=0.6)，按 模型×上下文 记账 |
@@ -19,9 +19,9 @@
 
 ## 能力面
 
-- 工具 8：`purge_status` / `purge_apply` / `purge_revert` / `purge_prompt` / `purge_category` / `purge_patch_apply` / `purge_judge` / `purge_deliver`
+- 工具 10：`purge_status` / `purge_apply` / `purge_revert` / `purge_prompt` / `purge_kb` / `purge_category` / `purge_patch_apply` / `purge_judge` / `purge_deliver`
 - 命令 1：`/purge`
-- 面板 4：`purge-panel` / `purge-gate` / `purge-cats` / `purge-variants`
+- 面板 4（控制台可跳转）：`purge-panel`（控制台：结论 + 三数字 + 4 按钮 + 四页签：分层/明细/运行时/门禁）/ `purge-kb`（知识库，点开看条目并记有效无效）/ `purge-box`（工具箱，分类→工具→模板可复制）/ `purge-inject`（变体 + 分类）
 - 胶囊 1：`purge-strip`；无 composer 动作
 - 钩子 4：`system-prompt/assemble`、`agent/pre-step`、`agent/status`、`agent/request`
 
