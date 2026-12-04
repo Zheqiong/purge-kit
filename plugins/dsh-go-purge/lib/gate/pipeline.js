@@ -222,6 +222,8 @@ function finish(home, report, spec, opts, cleaned) {
     blocks,
     reviews, // 面板要读待审项；只写 blocks 会让「待审」永远为空
     out: opts.outDir || '',
+    // 来源标记：测试脚本写 'test'，否则算真实流量。缺了它统计会被自检样本淹没。
+    source: spec?.source || process.env.PURGE_GATE_SOURCE || 'real',
   })
 
   return { gate: report.gate, steps: report.steps, report, exitCode: report.exitCode, cleaned }

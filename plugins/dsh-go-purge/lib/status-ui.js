@@ -219,7 +219,8 @@ export function installStatusUI(ctx, deps) {
         const hist = (() => {
           try {
             const lines = fs.readFileSync(path.join(purgeDir, 'gate-history.jsonl'), 'utf8').split('\n').filter(Boolean)
-            return lines.slice(-20).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
+            // 先剔掉测试流量，再取最近 20 条，否则面板会被自检样本淹没
+            return lines.map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean).filter((h) => h.source !== 'test').slice(-20)
           } catch {
             return []
           }

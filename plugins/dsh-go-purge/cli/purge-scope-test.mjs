@@ -184,7 +184,7 @@ for (const [name, task, arts] of SPECS) {
     artifacts: arts.map(([path, role, purpose, signature]) => ({ path, role, purpose, signature, behavior: '纯函数' })),
   }
   const specFile = path.join(dir, 'spec.json')
-  fs.writeFileSync(specFile, JSON.stringify(spec))
+  fs.writeFileSync(specFile, JSON.stringify({ ...spec, source: 'test' }))
   const outDir = path.join(dir, 'out')
   let code = 0
   try {

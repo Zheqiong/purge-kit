@@ -83,7 +83,7 @@ let fail = 0
 for (const c of CASES) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'artifact-'))
   const specFile = path.join(dir, 'spec.json')
-  fs.writeFileSync(specFile, JSON.stringify(c.spec))
+  fs.writeFileSync(specFile, JSON.stringify({ ...c.spec, source: 'test' }))
   const outDir = path.join(dir, 'out')
   let code = 0
   try {

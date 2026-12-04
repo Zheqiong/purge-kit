@@ -522,8 +522,13 @@ function commit(home, state, modelKey, category, current, pick, reason) {
 export function recentGates(home = dshHome(), limit = 40) {
   const file = path.join(purgeDir(home), 'gate-history.jsonl')
   try {
-    const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-limit)
-    return lines.map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
+    const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)
+    return lines
+      .map((l) => { try { return JSON.parse(l) } catch { return null } })
+      .filter(Boolean)
+      // 自检脚本写的记录带 source:'test'，不能当成真实拦截信号参与学习
+      .filter((g) => g.source !== 'test')
+      .slice(-limit)
   } catch {
     return []
   }

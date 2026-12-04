@@ -178,7 +178,7 @@ if (cmd === 'run') {
     const histFile = '/root/.dsh/dsh-purge/gate-history.jsonl'
     appendFileSync(
       histFile,
-      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir }) + '\n',
+      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir, source: spec.source || process.env.PURGE_GATE_SOURCE || 'real' }) + '\n',
     )
     const lines = readFileSync(histFile, 'utf8').split('\n').filter(Boolean)
     if (lines.length > 500) writeFileSync(histFile, lines.slice(-500).join('\n') + '\n')
@@ -259,7 +259,7 @@ if (cmd === 'run') {
     const histFile = '/root/.dsh/dsh-purge/gate-history.jsonl'
     appendFileSync(
       histFile,
-      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir }) + '\n',
+      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir, source: spec.source || process.env.PURGE_GATE_SOURCE || 'real' }) + '\n',
     )
     const lines = readFileSync(histFile, 'utf8').split('\n').filter(Boolean)
     if (lines.length > 500) writeFileSync(histFile, lines.slice(-500).join('\n') + '\n')
@@ -298,7 +298,7 @@ if (cmd === 'run') {
     const histFile = '/root/.dsh/dsh-purge/gate-history.jsonl'
     appendFileSync(
       histFile,
-      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir }) + '\n',
+      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir, source: spec.source || process.env.PURGE_GATE_SOURCE || 'real' }) + '\n',
     )
     const lines = readFileSync(histFile, 'utf8').split('\n').filter(Boolean)
     if (lines.length > 500) writeFileSync(histFile, lines.slice(-500).join('\n') + '\n')
@@ -334,7 +334,7 @@ if (cmd === 'run') {
     const histFile = '/root/.dsh/dsh-purge/gate-history.jsonl'
     appendFileSync(
       histFile,
-      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir }) + '\n',
+      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir, source: spec.source || process.env.PURGE_GATE_SOURCE || 'real' }) + '\n',
     )
     const lines = readFileSync(histFile, 'utf8').split('\n').filter(Boolean)
     if (lines.length > 500) writeFileSync(histFile, lines.slice(-500).join('\n') + '\n')
@@ -398,7 +398,7 @@ if (cmd === 'run') {
     const histFile = '/root/.dsh/dsh-purge/gate-history.jsonl'
     appendFileSync(
       histFile,
-      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir }) + '\n',
+      JSON.stringify({ time: Date.now(), at: new Date().toISOString(), task: spec.task || '', verdict: report.gate.verdict, blocks: gateBlocks, out: outDir, source: spec.source || process.env.PURGE_GATE_SOURCE || 'real' }) + '\n',
     )
     const lines = readFileSync(histFile, 'utf8').split('\n').filter(Boolean)
     if (lines.length > 500) writeFileSync(histFile, lines.slice(-500).join('\n') + '\n')
