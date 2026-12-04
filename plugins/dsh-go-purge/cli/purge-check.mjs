@@ -33,12 +33,20 @@ const mode = resolveMode(HOME, 'auto')
 const textActive = isActive(HOME, 'auto')
 const loop = (() => { try { return loopStatus(HOME) } catch { return null } })()
 
+
+// 规则命中率：数据来自 purge-dead-rule-check.mjs 写的 rule-health.json。
+// 把「纸面覆盖」摆到日常视线上，不用专门跑体检才发现。
+const ruleHealth = (() => {
+  try { return JSON.parse(fs.readFileSync(path.join(HOME, 'dsh-purge', 'rule-health.json'), 'utf8')) } catch { return null }
+})()
+
 const out = {
   at: new Date().toISOString(),
   inject: { enabled: state.enabled, bytes, variants, routes, source: state.lastSource || '' },
   text: { mode, rules: ruleCount(HOME), active: textActive },
   patch: { applied: patch.applied, total: patch.total, pending: patch.pending, ok: patch.ok },
   categories: cats,
+  ruleHealth,
   loop: loop ? { stage: loop.stage, contexts: loop.contexts, switched: loop.switched, hot: loop.hot } : null,
 }
 
@@ -49,10 +57,22 @@ if (process.argv.includes('--json')) {
 
 const t = new Date().toLocaleString('zh-CN', { hour12: false })
 console.log(`===== 破甲自检 ${t} =====`)
+if (ruleHealth) {
+  const { judge: j, audit: a, categories: c2 } = ruleHealth
+  const fmt = (x) => `${x.total - x.dead}/${x.total} 命中`
+  console.log(`[规则  ] 样本 ${ruleHealth.samples} 条 · 判据 ${fmt(j)} · 审计 ${fmt(a)} · 分类 ${c2.hit}/${c2.total}`)
+  if (j.dead === j.total && a.dead === a.total && c2.hit === 0) {
+    console.log('         ⚠ 全部规则零命中：当前是纸面覆盖，别把「有规则」当成「有防护」')
+  }
+} else {
+  console.log('[规则  ] 未体检（跑 cli/purge-dead-rule-check.mjs 生成命中率）')
+}
+
 console.log(`[注入层] ${out.inject.enabled ? '开' : '关'} · ${bytes} B · ${variants} 变体 · ${routes} 路由`)
 console.log(`[文本层] ${mode} · ${out.text.rules} 条规则 · ${textActive ? '已启用' : '待命（补丁健康）'}`)
 console.log(`[补丁层] ${patch.applied}/${patch.total} · 待打 ${patch.pending}${patch.ok ? '' : ' · 探针失败'}`)
 console.log(`[分类层] ${cats} 条`)
+
 console.log(loop ? `[闭环  ] L${loop.stage} · ${loop.contexts} 上下文 · 切换 ${loop.switched}` : '[闭环  ] 未启用')
 
 const problems = []

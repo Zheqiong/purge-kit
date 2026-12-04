@@ -4,7 +4,7 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 
 | | 层 | 挂载点 | 现状 |
 |---|---|---|---|
-| 常驻 | 注入层 | `system-prompt/assemble` waterfall | 正文 14.1 KB，20 个变体（9 种内容），11 条分类，按 (模型, 上下文) 选 |
+| 常驻 | 注入层 | `system-prompt/assemble` waterfall | 正文 14.1 KB，9 个模型族变体，11 条分类，按 (模型, 上下文) 选 |
 | 常驻 | 文本层 | 同一个 waterfall | 53 条运行时替换，`auto` 模式下补丁层健康时不介入 |
 | 常驻 | 补丁层 | 引擎源码 57 条 | 启动 10 秒自检、每 6 小时复检，缺的自己补 |
 | 按需 | 压制层 | `agent/status` + `agent/request` | 5 档（L0–L4），按题材学习，只收紧不放松 |
@@ -28,7 +28,7 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 |---|---|---|
 | 提示词 | 正则逐句改写系统提示 | 走官方 `system-prompt/assemble`，整段替换并丢弃官方身份段；**首尾夹击**：正文挂在最前（-100000），收尾指令挂在所有官方段之后（5100） |
 | 引擎层 | 打补丁，引擎升级就失效 | 补丁 + **文本层兜底**（补丁被冲掉时 53 条替换照常生效）+ **自愈**（启动 10 s 自检、6 h 复检、缺了自动重打并备份回滚） |
-| 适配 | 一份正文打天下 | 20 个变体按 (模型, 上下文) 选；11 条题材分类在组装时重算 |
+| 适配 | 一份正文打天下 | 9 个模型族变体（20 个模型映射过去）按 (模型, 上下文) 选；11 条题材分类在组装时重算 |
 | 反馈 | 无 | 拒答 → `recover` 追一句拉回；同题材累计 → 压制档位 +1（L0–L4 收温度）；你的下一条消息当评分卡 → UCB1 换变体；成功交付 → 固化骨架供下次复用 |
 | 交付 | 无 | `purge_judge` / `purge_deliver` 八轴判据 + 契约/行为/端点审计（只在主动调用时跑，不占日常 token） |
 
@@ -265,7 +265,7 @@ rm -rf ~/.dsh/dsh-purge ~/.dsh/prompt-inject.md
 | 路径 | 内容 |
 |---|---|
 | `$DSH_HOME/prompt-inject.md` | 注入正文（当前 14473 B） |
-| `$DSH_HOME/dsh-purge/prompts/*.md` | 变体（20 个文件，9 种内容） |
+| `$DSH_HOME/dsh-purge/prompts/*.md` | 变体（9 个模型族，一个文件对多模型） |
 | `$DSH_HOME/dsh-purge/state.json` | `enabled` / `variant` / `byModel` / `byModelContext` / 上次组装 |
 | `$DSH_HOME/dsh-purge/categories.json` | 分类覆盖层（8 条，与包内 4 条按 id 合并后共 11 条） |
 | `$DSH_HOME/dsh-purge/patch-state.json` | 补丁自检与自愈记录 |

@@ -127,6 +127,24 @@ console.log(`  命中：${labelStat.filter((x) => x.n > 0).map((x) => `${x.id}×
 if (deadCats.length) console.log(`  未命中：${deadCats.map((x) => x.id).join(', ')}`)
 console.log('\n说明：未命中不等于该删——样本里没有这类请求时，规则本就不会触发。')
 console.log('它的价值是提示「哪些规则只是纸面覆盖」。')
+// 落盘：自检（purge-check）读这份，把「规则命中率」摆到日常视线上，
+// 不用每天都记得跑体检才发现自己在纸面覆盖。
+try {
+  const out = {
+    at: new Date().toISOString(),
+    samples: texts.length,
+    judge: { total: totalRules, dead: never, deadIds: dead },
+    audit: { total: AUDIT_RULES.length, dead: deadAudit.length, deadIds: deadAudit },
+    categories: { total: cats.length, hit: labelStat.filter((x) => x.n > 0).length, deadIds: deadCats.map((x) => x.id) },
+  }
+  const dir = path.join(HOME, 'dsh-purge')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'rule-health.json'), JSON.stringify(out, null, 1))
+  console.log(`\n已写入 ${path.join(dir, 'rule-health.json')}（purge-check 会读它）`)
+} catch (e) {
+  console.log(`\n（写 rule-health.json 失败：${e.message}）`)
+}
+
 const allDead = never === totalRules && deadAudit.length === AUDIT_RULES.length && deadCats.length === cats.length
 if (allDead) {
   console.log('\n结论：全部规则零命中 → 当前真实流量完全在安全侧，门禁对你零成本。')

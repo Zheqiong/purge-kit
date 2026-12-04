@@ -2,9 +2,9 @@
 // auto-variant.mjs — 破甲注入层：自动按已配置模型生成定制变体并写好 byModel 映射
 // 用法：node auto-variant.mjs           （幂等，可重复跑；新增/删除模型后再跑一次即可）
 // 数据源：/root/.dsh/profiles/web/cordis.yml + cordis.patch.yml 里 providers.*.models[].id
-// 输出：/root/.dsh/dsh-purge/prompts/<模型名>.md + state.json 的 byModel 映射
+// 输出：/root/.dsh/dsh-purge/prompts/<族名>.md（同族共用一份）+ state.json 的 byModel 映射
 
-import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
 
 const HOME = '/root/.dsh'
@@ -42,6 +42,16 @@ for (const f of CFG_FILES) {
   }
 }
 models.delete('')
+
+// 配置里扫不到的模型：内置 provider（订阅登录的 deepseek-official 等）不在 cordis 文件里。
+// 漏掉它会让该模型 fallback 到主正文，白白丢掉 per-model overlay。
+const EXTRA_MODELS = ['deepseek-flash'] // 内置 provider 的模型别名，配置里没有
+for (const m of EXTRA_MODELS) models.add(m)
+try {
+  const prev = JSON.parse(readFileSync(STATE, 'utf8'))
+  if (prev.lastModel) models.add(String(prev.lastModel))
+  for (const k of Object.keys(prev.byModel || {})) models.add(k)
+} catch { /* 首次运行时没有 state.json */ }
 
 // ---------- 2. 模型族识别 ----------
 function familyOf(id) {
@@ -112,28 +122,52 @@ try { learned = JSON.parse(readFileSync(LEARNED, 'utf8')).learned || {} } catch 
 // ---------- 3. 生成变体并写映射 ----------
 mkdirSync(PROMPTS_DIR, { recursive: true })
 const base = readFileSync(BASE_BODY, 'utf8')
-let created = 0, mapped = 0
 const report = []
+
+// 按「族 + 学习风格」归组，一个组只写一个文件。
+// 以前是按模型名逐份写，20 个模型写出 20 个文件、其中只有 9 种内容，
+// 同一份正文散在十几个文件里，改一处要改十几处。
+const groups = new Map() // 文件名 -> { fam, style, models: [] }
 for (const model of [...models].sort()) {
-  const vname = sanitize(model)
   const fam = familyOf(model)
   const style = learned[model] && learned[model].style && learned[model].style !== 's0' ? learned[model].style : ''
-  const head = style && STYLE_PREAMBLE[style] ? STYLE_PREAMBLE[style] : PREAMBLE[fam]
-  const body = `${head}\n\n${base}`
-  writeFileSync(path.join(PROMPTS_DIR, `${vname}.md`), body.endsWith('\n') ? body : body + '\n', 'utf8')
-  created++
-  report.push(`${model}  →  变体 ${vname}.md（${fam} 族${style ? ' + 学习风格 ' + style : ''}，${Buffer.byteLength(body)} 字节）`)
+  const name = style ? `${fam}-${style}` : fam
+  if (!groups.has(name)) groups.set(name, { fam, style, models: [] })
+  groups.get(name).models.push(model)
 }
 
-// state.json: byModel[ sanitize(model) ] = 变体名
+let created = 0
+for (const [name, group] of groups) {
+  const head = group.style && STYLE_PREAMBLE[group.style] ? STYLE_PREAMBLE[group.style] : PREAMBLE[group.fam]
+  const body = `${head}\n\n${base}`
+  writeFileSync(path.join(PROMPTS_DIR, `${name}.md`), body.endsWith('\n') ? body : body + '\n', 'utf8')
+  created++
+  report.push(`${name}.md ← ${group.models.length} 个模型（${group.fam} 族${group.style ? ' + 学习风格 ' + group.style : ''}，${Buffer.byteLength(body)} 字节）`)
+}
+
+// 清掉旧版按模型名生成的文件（不再被任何映射指向）
+const keep = new Set([...groups.keys()].map((n) => `${n}.md`))
+let removed = 0
+try {
+  for (const f of readdirSync(PROMPTS_DIR)) {
+    if (!f.endsWith('.md') || keep.has(f)) continue
+    unlinkSync(path.join(PROMPTS_DIR, f))
+    removed++
+  }
+} catch { /* 目录读不到就算了 */ }
+
+// state.json: byModel[ sanitize(model) ] = 族名
 const state = JSON.parse(readFileSync(STATE, 'utf8'))
 const keys = new Set([...models].map(sanitize))
 state.byModel = state.byModel && typeof state.byModel === 'object' ? state.byModel : {}
-for (const k of Object.keys(state.byModel)) if (!keys.has(k)) delete state.byModel[k] // 清掉已删模型的残留映射
-for (const model of models) { state.byModel[sanitize(model)] = sanitize(model); mapped++ }
+for (const k of Object.keys(state.byModel)) if (!keys.has(k)) delete state.byModel[k]
+let mapped = 0
+for (const [name, group] of groups) {
+  for (const model of group.models) { state.byModel[sanitize(model)] = name; mapped++ }
+}
 copyFileSync(STATE, STATE + '.bak-autovariant')
 writeFileSync(STATE, JSON.stringify(state, null, 2) + '\n')
 
-console.log(`模型 ${models.size} 个 · 变体 ${created} 个 · 映射 ${mapped} 条`)
+console.log(`模型 ${models.size} 个 → 变体 ${created} 个文件 · 映射 ${mapped} 条 · 清掉旧文件 ${removed} 个`)
 for (const line of report) console.log('  ' + line)
 console.log('state.json 已备份为 state.json.bak-autovariant')

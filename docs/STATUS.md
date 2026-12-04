@@ -6,7 +6,7 @@
 
 | 层 | 入口 | 现状 |
 |---|---|---|
-| 注入层 | `lib/assemble.js` + `lib/prompt.js` | 正文 14473 B，20 变体（9 种内容），byModel 20 映射 / byModelContext 4 映射 |
+| 注入层 | `lib/assemble.js` + `lib/prompt.js` | 正文 14473 B，9 个模型族变体，byModel 20 映射 / byModelContext 6 映射 |
 | 分类层 | `lib/categories.js` + `categories.json` | 11 条（内置 4 + 覆盖层 8，按 id 合并），组装时按标记块重算 |
 | 解码保底 | `lib/decode.js` | 所有请求 maxTokens ≥ 4096；与压制层共用 `tighten` |
 | 文本层 | `lib/textpatch.js` + `patches/textpatch.json` | 53 条规则，`auto` 模式；补丁健康时不介入 |
