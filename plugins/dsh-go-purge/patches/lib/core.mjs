@@ -93,7 +93,10 @@ export function relOf(p) {
 function toEdit(r) {
   if (!r || typeof r.replace !== "string") return null;
   const p = r.pattern;
-  if (typeof p === "string" && p.length > 0) return { pat: p, rep: r.replace };
+  // fuzzy：由 cli/fuzzy-audit.mjs 派生的宽容正则（空白→\s+、引号→["']、分号→;?），
+  // 只在精确串不中时兜底，用来扛宿主换引号/去分号/重排缩进这类格式漂移。
+  const fz = typeof r.fuzzy === "string" && r.fuzzy.length > 0 ? r.fuzzy : null;
+  if (typeof p === "string" && p.length > 0) return fz ? { pat: p, rep: r.replace, fuzzy: fz } : { pat: p, rep: r.replace };
   if (p && typeof p === "object" && typeof p.source === "string" && p.source.length > 0) {
     const flags = typeof p.flags === "string" ? p.flags : "g";
     return { pat: p.source, rep: r.replace, re: { source: p.source, flags } };
@@ -112,13 +115,36 @@ function globalRegex(e) {
   return new RegExp(e.re.source, flags);
 }
 
+/** 这条 edit 的宽容正则（每次新建，避免 g 标志的 lastIndex 串味）。返回 null 表示没有兜底。 */
+function fuzzyRe(e) {
+  if (!e || !e.fuzzy) return null;
+  try { return new RegExp(e.fuzzy, "g"); } catch { return null; }
+}
+
+/**
+ * 锚点还在不在文件里：精确串优先，不中再试宽容正则。
+ * 供 apply 判断「这条还值不值得改」——原串被宿主的格式变化顶掉、但语义还在时，
+ * 精确匹配会说 no，宽容匹配会说 yes。
+ */
+export function hasAnchor(e, text) {
+  if (isRegexEdit(e)) { try { return new RegExp(e.re.source, e.re.flags).test(text); } catch { return false; } }
+  if (typeof e.pat !== "string" || !e.pat) return false;
+  if (text.includes(e.pat)) return true;
+  const re = fuzzyRe(e);
+  return re ? re.test(text) : false;
+}
+
 /** 这条 edit 在文本里还剩几处没打。字符串走 split，正则走 match。 */
 export function countHits(e, text) {
   if (isRegexEdit(e)) {
     const m = text.match(globalRegex(e));
     return m ? m.length : 0;
   }
-  return text.split(e.pat).length - 1;
+  if (text.includes(e.pat)) return text.split(e.pat).length - 1;
+  const re = fuzzyRe(e);
+  if (!re) return 0;
+  const m = text.match(re);
+  return m ? m.length : 0;
 }
 
 export function editsOf(p) {
@@ -169,7 +195,11 @@ export function isDone(e, text) {
   // 替换了等于没替换，所以永远算作「无需处理」——否则它会一直卡在 partial。
   if (rep === e.pat) return true;
   if (rep !== "" && rep.includes(e.pat)) return text.includes(rep);
-  return !text.includes(e.pat);
+  if (text.includes(e.pat)) return false;
+  // 原串不在了：可能真打过了，也可能只是宿主换了格式（引号/分号/缩进）。
+  // 宽容正则还能重新找到 = 语义仍在线 → 仍算「没打」，交给 apply 用 fuzzy 换掉。
+  const re = fuzzyRe(e);
+  return !(re && re.test(text));
 }
 
 export function probe(root, patches) {
@@ -341,7 +371,8 @@ export function apply(root, opts = {}) {
       // 以前这里没区分，导致所有正则补丁在 apply 时被静默过滤掉，只有 probe 能看出「没打」。
       const edits = editsOf(p).filter((e) => {
         if (isRegexEdit(e)) return !isDone(e, text);
-        return text.includes(e.pat) && !isDone(e, text);
+        // hasAnchor 而不是 text.includes：原串被格式漂移顶掉时，靠 fuzzy 仍能认出来
+        return hasAnchor(e, text) && !isDone(e, text);
       });
       if (!edits.length) continue;
       if (!byFile.has(file)) byFile.set(file, []);
@@ -410,7 +441,14 @@ export function apply(root, opts = {}) {
           continue;
         }
         const parts = text.split(e.pat);
-        if (parts.length > 1) text = parts.join(e.rep);
+        if (parts.length > 1) { text = parts.join(e.rep); continue; }
+        // 精确串没中 → 用宽容正则兜底。replace 的第二个参数用函数形式，
+        // 避免 rep 里的 $& / $1 被当成替换模式展开（rep 是源码，$ 很常见）。
+        const fre = fuzzyRe(e);
+        if (fre) {
+          const next = text.replace(fre, () => e.rep);
+          if (next !== text) { text = next; logs.push("fuzzy " + rel + " :: #" + j.id + " " + j.name); }
+        }
       }
     }
     try {
