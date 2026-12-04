@@ -27,6 +27,20 @@ dsh plugin --profile web add github:Zheqiong/purge-kit
 装完重启引擎；之后随时可以用 `purge_doctor` 体检，或跑 `sh install.sh`（含补丁自检）。
 开发时改代码想立刻生效，用 `dsh plugin --profile web add link:/path/to/purge-kit`。
 
+## 兼容性
+
+闸门层（24 条硬补丁）绑在引擎源码上，装完先看补丁命中率，别只看“安装成功”：
+
+| DSH 引擎 | 预期命中 | 效果 |
+|---|---|---|
+| 0.2.2-rc.1（实测） | 57/57 | 满配 |
+| 0.2.1-rc.2 ～ 0.2.2 | 40–57 | 大部分可用，自愈会补 |
+| 0.2.0 及更早 | <40 | 退化，建议只用提示层 |
+| 0.3.x | 未验证 | engines 直接拒装 |
+
+完整说明与升级流程见 [docs/COMPAT.md](docs/COMPAT.md)。装完三步：**装 → 重启 → `purge_doctor`**，
+`补丁层 57/57` 那行才是效果有没有满配的判据。
+
 ## 现在有什么
 
 | 层 | 状态 |
