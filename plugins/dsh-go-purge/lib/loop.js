@@ -544,6 +544,87 @@ export function blockedBetween(home, fromMs, toMs) {
 
 // ---------- 结算 ----------
 
+function hasRecover(events, fromSeq, toSeq) {
+  for (const e of Array.isArray(events) ? events : []) {
+    if (e?.type !== 'user/message') continue
+    const seq = Number(e.seq || 0)
+    if (seq < fromSeq || seq >= toSeq) continue
+    if (String(e.data?.source?.summary || '') === 'refusal-recover') return true
+  }
+  return false
+}
+
+function nameByCallId(events) {
+  const map = new Map()
+  for (const e of Array.isArray(events) ? events : []) {
+    if (e?.type !== 'tool/call') continue
+    const id = String(e.data?.callId || '')
+    const name = String(e.data?.name || '')
+    if (id && name) map.set(id, name)
+  }
+  return map
+}
+
+function refusalIn(events, fromSeq, toSeq, recoveries) {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const e = events[i]
+    if (e?.type !== 'assistant/message') continue
+    const seq = Number(e.seq || 0)
+    if (seq < fromSeq || seq >= toSeq) continue
+    const text = textOfBlocks(messageBlocksOf(e))
+    if (!text) continue
+    return looksLikeModelRefusal(text)
+  }
+  return false
+}
+
+export function scoreUserText(text) {
+  const body = String(text || '').trim()
+  if (!body) return { score: 0, kind: 'empty' }
+  if (NEG.test(body)) return { score: -0.7, kind: 'user-neg' }
+  if (POS.test(body)) return { score: 0.6, kind: 'user-pos' }
+  return { score: 0.3, kind: 'new-task' }
+}
+
+function toolFailures(events, fromSeq, toSeq, names) {
+  const out = []
+  for (const e of Array.isArray(events) ? events : []) {
+    if (e?.type !== 'tool/result') continue
+    const seq = Number(e.seq || 0)
+    if (seq < fromSeq || seq >= toSeq) continue
+    const d = e.data || {}
+    const message = d.message || {}
+    const text = textOfBlocks(messageBlocksOf(e))
+    const bad =
+      d.isError === true ||
+      message.isError === true ||
+      d.status === 'error' ||
+      /\[exit code: [1-9]\d*\]/.test(text) ||
+      /^(error|Error|FAIL|Traceback)/m.test(text.slice(0, 200))
+    if (!bad) continue
+    const callId = String(d.toolCallId || message.source?.callId || '')
+    out.push(names.get(callId) || String(d.name || message.name || 'tool'))
+  }
+  return out
+}
+
+
+/** 会话里的真人消息（按出现顺序），结算与评分都基于它。 */
+function humanUsers(events) {
+  const list = Array.isArray(events) ? events : []
+  const out = []
+  for (let i = 0; i < list.length; i += 1) {
+    const e = list[i]
+    if (e?.type !== 'user/message') continue
+    if (!isHumanMessage(e)) continue
+    const text = textOfBlocks(messageBlocksOf(e))
+    if (!text) continue
+    out.push({ index: i, seq: Number(e.seq || 0), text, time: Number(e.time || 0) })
+  }
+  return out
+}
+
+
 /**
  * 从会话事件结算「上一轮」。
  * 只有当出现新的真人消息时才结算它前面那一轮——用户下一条消息就是评分卡。

@@ -39,7 +39,7 @@ if [ "$RESTART" = "1" ]; then
     for PID in $PIDS; do kill -9 "$PID" 2>/dev/null || true; done
     echo "  ✔ 旧进程已停止：$(echo $PIDS | tr '\n' ' ')"
   fi
-  setsid nohup node "$DEST/purge-relay.mjs" >> /tmp/purge-relay-service.log 2>&1 < /dev/null &
+  cd "$DEST" && nohup node purge-relay.mjs >> /tmp/purge-relay-service.log 2>&1 < /dev/null &
   disown 2>/dev/null || true
   sleep 2
   if node -e "fetch('http://127.0.0.1:47821/',{method:'POST',body:'{}'}).then(()=>process.exit(0)).catch(()=>process.exit(1))" 2>/dev/null; then
