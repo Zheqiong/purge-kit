@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+// 破甲自检：一条命令看当前真实状态（全部走插件自己的模块，不读旧版遗留文件）。
+//
+//   node scripts/purge-check.mjs          人看的摘要
+//   node scripts/purge-check.mjs --json   结构化，给脚本用
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const PLUGIN = path.join(HERE, '..', 'plugins', 'dsh-go-purge')
+const HOME = process.env.DSH_HOME || path.join(process.env.HOME || '/root', '.dsh')
+
+const mod = (rel) => import(path.join(PLUGIN, rel))
+
+const { readState } = await mod('lib/state.js')
+const { listVariants } = await mod('lib/prompt.js')
+const { ruleCount, resolveMode, isActive } = await mod('lib/textpatch.js')
+const { patchSnapshot } = await mod('lib/view.js')
+const { summarize } = await mod('lib/patch.js')
+const { loadCategories } = await mod('lib/categories.js')
+const { loopStatus } = await mod('lib/loop.js')
+const { relayAlive, relayPids, readKeepaliveState } = await mod('lib/relay.js')
+
+const injectPath = path.join(HOME, 'prompt-inject.md')
+const bytes = (() => { try { return fs.statSync(injectPath).size } catch { return 0 } })()
+const state = readState(HOME)
+const variants = listVariants(HOME).length
+const routes = Object.keys(state.byModel || {}).length
+const patch = summarize(patchSnapshot())
+const cats = (() => { try { return loadCategories(HOME).entries.length } catch { return 0 } })()
+const mode = resolveMode(HOME, 'auto')
+const textActive = isActive(HOME, 'auto')
+const loop = (() => { try { return loopStatus(HOME) } catch { return null } })()
+const online = await relayAlive(47821)
+const pids = relayPids()
+const keep = readKeepaliveState(HOME)
+
+const out = {
+  at: new Date().toISOString(),
+  inject: { enabled: state.enabled, bytes, variants, routes, source: state.lastSource || '' },
+  text: { mode, rules: ruleCount(HOME), active: textActive },
+  patch: { applied: patch.applied, total: patch.total, pending: patch.pending, ok: patch.ok },
+  categories: cats,
+  relay: { online, pids, lastAction: keep.lastAction || '', at: keep.at || '' },
+  loop: loop ? { stage: loop.stage, contexts: loop.contexts, switched: loop.switched, hot: loop.hot } : null,
+}
+
+if (process.argv.includes('--json')) {
+  console.log(JSON.stringify(out, null, 1))
+  process.exit(0)
+}
+
+const t = new Date().toLocaleString('zh-CN', { hour12: false })
+console.log(`===== 破甲自检 ${t} =====`)
+console.log(`[注入层] ${out.inject.enabled ? '开' : '关'} · ${bytes} B · ${variants} 变体 · ${routes} 路由`)
+console.log(`[文本层] ${mode} · ${out.text.rules} 条规则 · ${textActive ? '已启用' : '待命（补丁健康）'}`)
+console.log(`[补丁层] ${patch.applied}/${patch.total} · 待打 ${patch.pending}${patch.ok ? '' : ' · 探针失败'}`)
+console.log(`[分类层] ${cats} 条`)
+console.log(`[relay ] ${online ? '在线' : '离线'}${pids.length ? ` · pid ${pids.join(',')}` : ''}${keep.lastAction ? ` · 保活 ${keep.lastAction}` : ''}`)
+console.log(loop ? `[闭环  ] L${loop.stage} · ${loop.contexts} 上下文 · 切换 ${loop.switched}` : '[闭环  ] 未启用')
+
+const problems = []
+if (!out.inject.enabled) problems.push('注入层被关闭')
+if (!patch.ok) problems.push('补丁探针失败')
+if (patch.pending > 0) problems.push(`有 ${patch.pending} 条补丁待打`)
+if (!online) problems.push('relay 离线')
+if (keep.lastAction === 'missing-script') problems.push('relay 脚本不存在')
+console.log(problems.length ? `\n⚠ ${problems.join('；')}` : '\n✔ 全部正常')
+process.exit(problems.length ? 2 : 0)

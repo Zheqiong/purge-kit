@@ -233,6 +233,8 @@ Relay 在线状态仍在核心卡里显示，但不再提供重启入口；掉�
 | `$DSH_HOME/dsh-purge/gate-history.jsonl` | 门禁历史 |
 | `$DSH_HOME/dsh-purge/judge-learn.json` | 判据纠正样本 |
 | `$DSH_HOME/dsh-purge/native-diag.log` | 桥接探针（排障用） |
+| `$DSH_HOME/dsh-purge/relay-keepalive.json` | relay 探活状态（上次动作/时间） |
+| `$DSH_HOME/dsh-purge/_legacy/` | 0.5.x 及以前的遗留状态（applied.json / tuning.json 等，插件已不读） |
 | `patches/patches.json` | 补丁表（包内，随插件走） |
 | `patches/patch-probe.json` | 最近一次探针结果（兼容旧脚本） |
 
@@ -241,6 +243,10 @@ Relay 在线状态仍在核心卡里显示，但不再提供重启入口；掉�
 ## 8. 运维
 
 ```sh
+# 一条命令看全部（注入/文本/补丁/分类/relay/闭环）
+node scripts/purge-check.mjs
+node scripts/purge-check.mjs --json
+
 # 补丁分布（不改文件）—— 两种写法等价，前者走插件模块，后者是包内 CLI
 node --input-type=module -e "const v=await import('./lib/view.js');const p=await import('./lib/patch.js');console.log(JSON.stringify(p.summarize(v.patchSnapshot()),null,1))"
 node patches/purge-patch.mjs probe
