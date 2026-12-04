@@ -296,6 +296,38 @@ const fakeSession = {
 ok('T7h 组装能算出上下文', asm.contextKeyOf(H7, { session: fakeSession }, {}) === 'task:coding', asm.contextKeyOf(H7, { session: fakeSession }, {}))
 ok('T7h 取不到会话返回空', asm.contextKeyOf(H7, {}, {}) === '')
 
+// ---------- T7j：提示去重冷却 ----------
+const H9 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-hold-'))
+fs.mkdirSync(path.join(H9, 'dsh-purge', 'prompts'), { recursive: true })
+fs.writeFileSync(path.join(H9, 'dsh-purge', 'prompts', 'default.md'), '# d\n')
+fs.writeFileSync(path.join(H9, 'prompt-inject.md'), '# i\nScoped Rules\n')
+fs.mkdirSync(path.join(H9, 'dsh-purge', 'loop'), { recursive: true })
+state.writeState(H9, { enabled: true, byModel: {} })
+fs.writeFileSync(path.join(H9, 'dsh-purge', 'loop', 'state.json'), JSON.stringify({ version: 1, enabled: true, stage: 2, stats: { events: 1 } }))
+loop.noteToolFailure(H9, 'h9', 'bash')
+loop.noteToolFailure(H9, 'h9', 'bash')
+const first = loop.loopSectionText(H9, 'h9')
+ok('T7j 首次内容有提示', first.includes('bash'), JSON.stringify(first.slice(0, 30)))
+// 清掉 20 秒内存缓存，模拟下一轮重新组装
+loop.__resetHintCache()
+const second = loop.loopSectionText(H9, 'h9')
+ok('T7j 冷却期内不重复插', second === '', JSON.stringify(second))
+// 推进 tick 超过冷却
+for (let i = 0; i < 7; i++) {
+  const st = JSON.parse(fs.readFileSync(path.join(H9, 'dsh-purge', 'loop', 'state.json'), 'utf8'))
+  st.stats.events += 1
+  fs.writeFileSync(path.join(H9, 'dsh-purge', 'loop', 'state.json'), JSON.stringify(st))
+}
+loop.__resetHintCache()
+const third = loop.loopSectionText(H9, 'h9')
+ok('T7j 冷却结束会再插一次', third.includes('bash'), JSON.stringify(third.slice(0, 30)))
+// 内容变化立即插
+loop.noteToolFailure(H9, 'h9', 'read')
+loop.noteToolFailure(H9, 'h9', 'read')
+loop.__resetHintCache()
+const fourth = loop.loopSectionText(H9, 'h9')
+ok('T7j 内容变化立即插', fourth.includes('read'), JSON.stringify(fourth.slice(0, 40)))
+
 // ---------- T8：冷启动先验（新题材借同模型战绩） ----------
 const H2 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-prior-'))
 fs.mkdirSync(path.join(H2, 'dsh-purge', 'prompts'), { recursive: true })

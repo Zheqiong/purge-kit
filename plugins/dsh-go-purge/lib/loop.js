@@ -843,18 +843,56 @@ export function buildHint(home, sessionId) {
   return `## 闭环提示（实测）\n\n${lines.slice(0, 3).map((x) => `- ${x}`).join('\n')}`.slice(0, 400)
 }
 
-/** 组装段文本：只读 hints.json，带 20 秒缓存；异常一律返回空串。 */
+/**
+ * 组装段文本：只读 hints.json，带 20 秒缓存 + 内容去重冷却。
+ *
+ * 为什么要有冷却：tools/turns 是累积计数，提示文本一旦生成就长期不变，
+ * 于是每一轮都插同一句话——长会话里这是纯噪音，还会挤占注意力。
+ * 规则：内容哈希没变 → 冷却 N 轮内不重复插；内容变化 → 立即插。
+ */
+const HINT_HOLD_TICKS = 6
 let hintCache = { at: 0, session: '', text: '' }
+
+/** 测试用：清掉内存缓存，模拟下一轮组装。 */
+export function __resetHintCache() {
+  hintCache = { at: 0, session: '', text: '' }
+}
+
+function hintFingerprint(text) {
+  let h = 0
+  for (let i = 0; i < text.length; i += 1) {
+    h = (h * 31 + text.charCodeAt(i)) | 0
+  }
+  return `${text.length}:${h}`
+}
+
 export function loopSectionText(home = dshHome(), sessionId = '') {
   const key = String(sessionId || lastSessionId || 'default')
   const now = Date.now()
   if (hintCache.session === key && now - hintCache.at < 20_000) return hintCache.text
+
   let text = ''
   try {
     text = buildHint(home, key)
+    if (text) {
+      const data = readHints(home)
+      const row = data.sessions[key] || (data.sessions[key] = { tools: {}, files: {}, updatedAt: 0 })
+      const fp = hintFingerprint(text)
+      const ticks = Number(readLoopState(home).stats.events || 0)
+      const last = row.lastHint || null
+      const sameText = last && last.fp === fp
+      const held = sameText && ticks - Number(last.tick || 0) < HINT_HOLD_TICKS
+      if (held) {
+        text = '' // 同一句话还在冷却期内，不重复插
+      } else {
+        row.lastHint = { fp, tick: ticks, at: new Date().toISOString() }
+        writeHints(home, data)
+      }
+    }
   } catch {
     text = ''
   }
+
   hintCache = { at: now, session: key, text }
   return text
 }
