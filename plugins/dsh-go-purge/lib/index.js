@@ -26,6 +26,7 @@ import { installLoop, loopSectionText } from './loop.js'
 import { installPatchHeal, readPatchState } from './patch.js'
 import { installDecode, DECODE_DEFAULTS } from './decode.js'
 import { installObserve, OBSERVE_DEFAULTS, summarizeRows } from './observe.js'
+import { installEdge, EDGE_DEFAULTS, summarizeEdge } from './edge.js'
 import { ruleCount } from './textpatch.js'
 
 // 闭环提示段：紧跟能力段之后（-99998），只放本会话实测出来的 1-3 条可执行提示。
@@ -90,6 +91,10 @@ export const DEFAULTS = {
   pressureEnabled: true,
   pressureMax: 4,
   pressureDecayAfter: PRESSURE_DEFAULTS.pressureDecayAfter,
+  // 边缘学习：消费 relay-min 写的事件日志更新档位（代理不持状态，学习只在插件）。
+  edgeLearn: true,
+  edgeBatch: EDGE_DEFAULTS.edgeBatch,
+  edgeWinScore: EDGE_DEFAULTS.edgeWinScore,
   // 逐请求观测：把「每次用什么参数发、结果多完整」记下来（relay 删掉后学习信号变粗，这里补回）。
   observe: true,
   observeKeep: OBSERVE_DEFAULTS.observeKeep,
@@ -291,6 +296,13 @@ export function apply(ctx, config = {}) {
 
   let recover = null
   // 先声明：recover 的回调在拒答时要用到压制的记账接口，install 在它之后。
+  // 边缘学习：relay-min 只写事件，档位更新全在这里做
+  try {
+    installEdge(ctx, { home, warn, config: cfg })
+  } catch (error) {
+    warn(`边缘学习未接管：${error?.message || error}`)
+  }
+
   // 逐请求观测：与压制层配对（压制决定发什么参数，观测记录发了之后结果如何）
   try {
     installObserve(ctx, {
@@ -417,6 +429,7 @@ export function apply(ctx, config = {}) {
     recover,
     loop: loop ? loop.status() : null,
     pressure: pressure ? summarizePressure(home) : null,
+    edge: summarizeEdge(home),
     // 两层破甲的统一快照：注入（含文本层）+ 补丁
     layers: {
       // 以 state.json 为准：/purge off 之后返回值也要说关了，不能只看配置

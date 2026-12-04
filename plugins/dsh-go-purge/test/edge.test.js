@@ -1,0 +1,136 @@
+// 边缘学习：relay-min 只写事件，档位更新在插件这一侧完成。
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {
+  planFromEvents, learnFromEvents, readCursor, readEvents, ensureDecodeConfig,
+  summarizeEdge, installEdge, eventsPath, EDGE_DEFAULTS,
+} from '../lib/edge.js'
+import { readPressure } from '../lib/pressure.js'
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'purge-edge-'))
+const writeEvents = (home, rows) => {
+  fs.mkdirSync(path.join(home, 'dsh-purge'), { recursive: true })
+  fs.writeFileSync(eventsPath(home), rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
+}
+
+test('事件折算：拒答算失败，高分算成功，低分不参与', () => {
+  const plan = planFromEvents([
+    { cat: 'bec', refused: true },
+    { cat: 'bec', refused: false, score: 0.9 },
+    { cat: 'bec', refused: false, score: 0.4 },
+    { cat: '', refused: true },
+    null,
+  ])
+  assert.deepEqual(plan, [
+    { cat: 'bec', kind: 'fail', score: null },
+    { cat: 'bec', kind: 'win', score: 0.9 },
+  ])
+})
+
+test('学习后档位按拒答上调', () => {
+  const home = tmp()
+  writeEvents(home, [{ cat: 'bec', refused: true, level: 0 }])
+  const r = learnFromEvents(home, { edgeWinScore: 0.85 })
+  assert.equal(r.processed, 1)
+  assert.equal(r.applied, 1)
+  assert.equal(readPressure(home).bec.level, 1)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('连顺三次高分退一档', () => {
+  const home = tmp()
+  writeEvents(home, [
+    { cat: 'bec', refused: true },
+    { cat: 'bec', refused: true },
+    { cat: 'bec', refused: false, score: 0.9 },
+    { cat: 'bec', refused: false, score: 0.9 },
+    { cat: 'bec', refused: false, score: 0.9 },
+  ])
+  learnFromEvents(home)
+  const row = readPressure(home).bec
+  assert.equal(row.level, 1) // 两次拒答升到 2，三连顺退到 1
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('游标防重复计分：同一批事件只算一次', () => {
+  const home = tmp()
+  writeEvents(home, [{ cat: 'bec', refused: true }])
+  learnFromEvents(home)
+  const first = readPressure(home).bec.level
+  learnFromEvents(home)
+  learnFromEvents(home)
+  assert.equal(readPressure(home).bec.level, first)
+  assert.equal(readCursor(home).lines, 1)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('新增事件会被继续消费', () => {
+  const home = tmp()
+  writeEvents(home, [{ cat: 'bec', refused: true }])
+  learnFromEvents(home)
+  fs.appendFileSync(eventsPath(home), JSON.stringify({ cat: 'bec', refused: true }) + '\n')
+  learnFromEvents(home)
+  assert.equal(readPressure(home).bec.level, 2)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('关闭学习时一条都不消费', () => {
+  const home = tmp()
+  writeEvents(home, [{ cat: 'bec', refused: true }])
+  const r = learnFromEvents(home, { edgeLearn: false })
+  assert.equal(r.applied, 0)
+  assert.equal(readPressure(home).bec, undefined)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('没有事件文件时安静返回', () => {
+  const home = tmp()
+  assert.deepEqual(learnFromEvents(home), { processed: 0, applied: 0 })
+  assert.deepEqual(readEvents(home), [])
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('decode-config 默认关闭预填，且不覆盖已有文件', () => {
+  const home = tmp()
+  const cfg = ensureDecodeConfig(home)
+  assert.equal(cfg.prefill, false)
+  assert.equal(cfg.maxTries, 4)
+  fs.writeFileSync(path.join(home, 'dsh-purge', 'decode-config.json'), JSON.stringify({ prefill: true }))
+  assert.equal(ensureDecodeConfig(home).prefill, true)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('摘要给出事件数、已消费、待处理、被拒与均分', () => {
+  const home = tmp()
+  writeEvents(home, [
+    { cat: 'bec', refused: true },
+    { cat: 'bec', refused: false, score: 0.8 },
+  ])
+  learnFromEvents(home)
+  const s = summarizeEdge(home)
+  assert.equal(s.events, 2)
+  assert.equal(s.consumed, 2)
+  assert.equal(s.pending, 0)
+  assert.equal(s.refused, 1)
+  assert.equal(s.avg, 0.8)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('installEdge 挂 agent/status，坏宿主返回 disabled', () => {
+  const home = tmp()
+  const hooks = []
+  const info = installEdge({ on: (e) => hooks.push(e) }, { home })
+  assert.equal(info.enabled, true)
+  assert.ok(hooks.includes('agent/status'))
+  assert.equal(installEdge({}, { home }).enabled, false)
+  assert.equal(installEdge({ on() {} }, { home, config: { edgeLearn: false } }).enabled, false)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('默认值可读', () => {
+  assert.equal(EDGE_DEFAULTS.edgeWinScore, 0.85)
+  assert.equal(EDGE_DEFAULTS.edgeBatch, 50)
+})

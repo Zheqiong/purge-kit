@@ -90,6 +90,32 @@ dsh-go 的破甲插件。**三层常驻 + 四条按需**，全部在同一个包
 
 ## 3. 四条按需
 
+### 边缘层：能改 messages 的那一层（`cli/relay-min.mjs` + `lib/edge.js`）
+
+插件只能改 `agent/request` 的 config，改不到 `messages`、也看不到响应。所以下面四项插件做不到，
+需要一个能读写 `messages` 的本地代理：
+
+| 能力 | 由谁执行 |
+|---|---|
+| assistant 预填 | `relay-min`（在 messages 末尾压一条） |
+| 剥离历史里的拒绝回复 | `relay-min`（assistant 拒绝 → 丢弃，连续 user 合并） |
+| 同回合换模型重试 | `relay-min`（最多 `maxTries` 次，按可交付分取最优） |
+| 按题材换首顺位 | `relay-min`（读 `book.json` 的成功模型 + `routes`） |
+
+**分工写死：代理只执行、不学习、不持状态。**
+
+```
+relay-min  ──写──▶  relay-events.jsonl   （每次请求：题材/档位/是否被拒/可交付分）
+lib/edge.js ─读──▶  relay-events.jsonl
+            ─写──▶  pressure.json        （拒答 +1 档、高分连顺 −1 档）
+relay-min  ──读──▶  pressure.json / decode-config.json / book.json
+```
+
+停掉代理，插件与数据都完好；重启代理，它立刻按最新档位工作。行数游标保证同一批事件不会重复计分。
+
+启停：`sh cli/relay-min.sh start|stop|status`。预填默认关闭（`decode-config.json` 里 `prefill: false`），
+确认上游接受后再开。
+
 ### 逐请求观测 `lib/observe.js`
 
 `agent/request` 记下每次要发的参数（模型、温度、maxTokens、题材、档位），`agent/status` 结算时把
