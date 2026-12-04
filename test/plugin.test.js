@@ -122,3 +122,23 @@ test('装配期没有「未接管」告警（接线错误会静默失效）', ()
   assert.deepEqual(bad, [], `装配期出现接线告警：\n${bad.join('\n')}`)
   cleanup()
 })
+
+// 回归（2026-12-04）：purge_doctor 的 output 里写了 presentationMeta: null，
+// 宿主校验要求「对象或不出现」，整个工具注册失败——只在 native-diag.log 留一行。
+// 这里遍历所有注册的工具，把 output 三件套的形态钉死。
+test('每个工具的 output 形态合法（schema + render，presentationMeta 不写 null）', () => {
+  const { home, cleanup } = fixture()
+  const { ctx, out } = fakeCtx()
+  apply(ctx, { home, patchAutoheal: false, warn: () => {} })
+  assert.equal(out.tools.length, 9)
+  for (const tool of out.tools) {
+    assert.ok(tool.output, `${tool.name} 没有 output`)
+    assert.equal(typeof tool.output.schema, 'object', `${tool.name}.schema 不是对象`)
+    assert.equal(typeof tool.output.render, 'function', `${tool.name}.render 不是函数`)
+    // presentationMeta 允许省略，允许惰性函数（toolCard 就是函数），也允许对象；但不允许 null
+    const meta = tool.output.presentationMeta
+    const ok = meta === undefined || typeof meta === 'function' || (meta && typeof meta === 'object')
+    assert.ok(ok, `${tool.name}.presentationMeta 只能省略 / 函数 / 对象，实际 ${String(meta)}`)
+  }
+  cleanup()
+})
