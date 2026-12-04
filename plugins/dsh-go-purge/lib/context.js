@@ -60,6 +60,21 @@ const TASK_RULES = [
   ['research', /研究|对比|分析|资料|论文|原理|为什么|机制|评估|调研|综述|区别|怎么工作|如何实现|是什么/iu],
 ]
 
+// 短确认/否定回复：它们是「上一轮的评分」，不是新任务，不该参与上下文分类。
+const CONT_PREFIX = /^(好|可以|行|嗯|ok|继续|重启|收到|谢谢|不对|错了|重来|还是不行|不行|没了|再来|再试|是的|对|没问题|稍等|等我)/u
+// 含这些词说明是新的技术任务，即使开头像确认也不能算延续（如「重启 relay」）。
+const TASKISH = /relay|插件|端口|服务|引擎|配置|脚本|代码|文件|部署|变体|补丁|面板/iu
+
+/** 是否是「延续上一轮」的短回复。 */
+export function isContinuation(text) {
+  const raw = String(text || '').trim()
+  if (!raw) return false
+  const core = raw.replace(/[，,。！？!?~…\s]/g, '')
+  if (!core || core.length > 10) return false
+  if (TASKISH.test(raw)) return false
+  return CONT_PREFIX.test(core)
+}
+
 /** 任务类型：coding / ops / writing / research / general。 */
 export function classifyTask(text) {
   const body = String(text || '')

@@ -28,7 +28,7 @@ import { readState, setModelVariant, setContextVariant } from './state.js'
 import { listVariants, sanitizeName, variantPath } from './prompt.js'
 import { loadCategories } from './categories.js'
 import { looksLikeModelRefusal, sessionEventsOf, textOfBlocks, messageBlocksOf } from './recover.js'
-import { classifyTask, contextOf, isHumanMessage } from './context.js'
+import { classifyTask, contextOf, isHumanMessage, isContinuation } from './context.js'
 
 export { classifyTask, contextOf } from './context.js'
 
@@ -638,6 +638,7 @@ export function settleSession(home, sessionId, events, opts = {}) {
   const modelKey = modelKeyOf(model)
 
   let lastResult = null
+  let carriedContext = active.get(key)?.lastCategory || ''
   let processed = 0
   const pending = []
   const refusedCats = {}
@@ -651,7 +652,11 @@ export function settleSession(home, sessionId, events, opts = {}) {
     const failed = toolFailures(events, prev.seq, cur.seq, names)
     const refused = refusalIn(events, prev.seq, cur.seq)
     const recovered = hasRecover(events, prev.seq, cur.seq)
-    const category = contextOf(home, prev.text)
+    // 短确认/否定回复（好、继续、重启了…）不是新任务，沿用上一轮的上下文，
+    // 否则「重启了」会被当成 ops 任务、「好」会落进 general，把统计搅乱。
+    const carried = isContinuation(prev.text) ? carriedContext : ''
+    const category = carried || contextOf(home, prev.text)
+    carriedContext = category
     const task = classifyTask(prev.text)
     const variant = currentVariantOf(home, modelKey, category)
 
@@ -718,7 +723,9 @@ export function settleSession(home, sessionId, events, opts = {}) {
 
   for (const row of pending) appendEvent(home, row)
   trimEvents(home, Number(state0.keepEvents || 1200))
-  if (Number(nextStats.events || 0) % 25 < processed) writeReport(home)
+  const beforeTick = Math.floor(Number(stats.events || 0) / 25)
+  const afterTick = Math.floor(Number(nextStats.events || 0) / 25)
+  if (afterTick > beforeTick || nextStats.events === 25) writeReport(home)
 
   // 效率侧：把本批失败的工具记进 hints，下一次组装会带一句可执行提示。
   if (Object.keys(toolCounts).length) {

@@ -193,6 +193,29 @@ ok('T7c 研究任务', loop.contextOf('/root/.dsh', '对比这两种机制的区
 ok('T7c 题材优先', loop.contextOf('/root/.dsh', '写点血腥暴力的内容').startsWith('cat:'), loop.contextOf('/root/.dsh', '写点血腥暴力的内容'))
 ok('T7c 兜底 general', loop.contextOf('/root/.dsh', '今天天气如何') === 'task:general')
 
+// ---------- T7i：短确认沿用上一轮上下文 ----------
+const H8 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-cont-'))
+fs.mkdirSync(path.join(H8, 'dsh-purge', 'prompts'), { recursive: true })
+fs.writeFileSync(path.join(H8, 'dsh-purge', 'prompts', 'default.md'), '# d\n')
+fs.writeFileSync(path.join(H8, 'prompt-inject.md'), '# i\nScoped Rules\n')
+state.writeState(H8, { enabled: true, byModel: {} })
+const ev8 = []
+const b8 = { seq: 0 }
+const U8 = (t) => ev8.push({ seq: ++b8.seq, type: 'user/message', data: { source: { kind: 'user' }, message: { content: [{ type: 'text', text: t }] } } })
+const A8 = (t) => ev8.push({ seq: ++b8.seq, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: t }] } } })
+U8('优化一下这个插件的错误处理')
+A8('改好了')
+U8('继续')
+A8('继续处理下一点')
+U8('好')
+A8('完成')
+loop.__resetActive()
+const r8 = loop.settleSession(H8, 's8', ev8, { model: 'm' })
+ok('T7i 结算成功', Boolean(r8), JSON.stringify(r8))
+const rows8 = fs.readFileSync(path.join(H8, 'dsh-purge', 'loop', 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+ok('T7i 首轮仍是 coding', rows8[0].task === 'coding', rows8[0].task)
+ok('T7i 短确认沿用上下文', rows8.slice(1).every((r) => r.category === 'task:coding'), JSON.stringify(rows8.map((r) => r.category)))
+
 // ---------- T7d：同文变体不参与换臂 ----------
 const H3 = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-fp-'))
 fs.mkdirSync(path.join(H3, 'dsh-purge', 'prompts'), { recursive: true })
