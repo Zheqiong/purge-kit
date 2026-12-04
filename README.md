@@ -3,13 +3,10 @@
 dsh-go 的破甲工程：一个插件 + 一组独立脚本。仓库是唯一源，运行位只放同步副本。
 
 ```
-plugins/dsh-go-purge/        破甲主插件（注入 / 文本层 / 补丁层 / 压制 / 闭环 / 门禁）
-plugins/dsh-purge-decode/    请求改写层（删拒答 stop、可选 assistant 预填），可单独安装
-scripts/                     自检、部署、门禁 CLI、测试 —— 清单见 scripts/README.md
-docs/                        状态总览、插件详解、工程记录、边界结论
+plugins/dsh-go-purge/   破甲插件（注入 / 文本层 / 补丁层 / 压制 / 闭环 / 门禁）
+scripts/                自检、部署、门禁 CLI、测试 —— 清单见 scripts/README.md
+docs/                   状态总览、插件详解、工程记录、边界结论
 ```
-
-两个插件互不依赖：主插件负责「让模型愿意写」，decode 插件负责「请求怎么发出去」。
 
 ## 现在有什么
 
@@ -25,7 +22,7 @@ docs/                        状态总览、插件详解、工程记录、边界
 | 门禁 | 八轴判据 + 契约/行为/端点审计（只在 `purge_judge` / `purge_deliver` 时跑） |
 
 能力面：8 个工具、4 个面板、输入框胶囊 1 个、无 composer 按钮。
-测试：主插件 82 项、decode 插件 12 项。
+测试：主插件 82 项。
 
 ## 常用命令
 
