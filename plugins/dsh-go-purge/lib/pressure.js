@@ -8,7 +8,7 @@ import fs from 'node:fs'
 // 学习信号来自拒答续跑（recover）：它判定「这一轮确实被拒了」，这里就把对应题材抬一档。
 // 状态落在 $DSH_HOME/dsh-purge/pressure.json，重启不丢。
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
-import { isHumanMessage, messageText } from './context.js'
+import { isHumanMessage, messageText, lastHumanText } from './context.js'
 import { tighten } from './params.js'
 import { asCategoryList, asCategoryId, asModelId, asLevel, asStateRow } from './contracts.js'
 import { readState, writeState } from './store.js'
@@ -138,7 +138,7 @@ export function applyPressure(config, level) {
  */
 // lastHumanText 的实现在 context.js（两种入参都认），这里只做转出，
 // 保持 pressure.js 原有的导出名不变。
-export { lastHumanText } from './context.js'
+export { lastHumanText }
 
 export function matchCategory(text, categories) {
   const body = String(text || '')

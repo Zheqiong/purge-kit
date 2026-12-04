@@ -1115,7 +1115,9 @@ export function installLoop(ctx, deps = {}) {
   }
 
   // 宿主适配：给了 host 就按映射注册
-  const host = options.host && typeof options.host.on === 'function' ? options.host : null
+  // 注意：函数签名是 (ctx, deps)，这里曾误写成 options.host —— 一进 installLoop 就
+  // ReferenceError，闭环整层静默不接管（日志里只有一句「闭环未接管：options is not defined」）。
+  const host = deps.host && typeof deps.host.on === 'function' ? deps.host : null
   const ok = host
     ? host.on('status', handler, { global: true })
     : (() => {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { settleSession, loopSectionText, loopStatus, readLoopState } from '../lib/loop.js'
+import { settleSession, loopSectionText, loopStatus, readLoopState, installLoop } from '../lib/loop.js'
 
 const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'purge-loop-'))
 const userMsg = (seq, text) => ({
@@ -56,5 +56,20 @@ test('空事件不炸', () => {
   const h = home()
   assert.equal(settleSession(h, 's1', [], {}), null)
   assert.equal(settleSession(h, 's1', null, {}), null)
+  fs.rmSync(h, { recursive: true, force: true })
+})
+
+// 回归（2026-12-04）：installLoop(ctx, deps) 里把 deps 写成了未定义的 options，
+// 一进函数就 ReferenceError，插件只能打一句「闭环未接管」，闭环整层不工作。
+test('installLoop 能接管钩子并返回接口', () => {
+  const h = home()
+  const hooks = []
+  const ctx = { on: (name, fn, extra) => { hooks.push([name, extra]); return true } }
+  const inst = installLoop(ctx, { home: h })
+  assert.ok(inst, '应该接管成功而不是返回 null')
+  assert.equal(hooks[0][0], 'agent/status')
+  assert.equal(typeof inst.status, 'function')
+  assert.equal(typeof inst.settle, 'function')
+  inst.dispose()
   fs.rmSync(h, { recursive: true, force: true })
 })

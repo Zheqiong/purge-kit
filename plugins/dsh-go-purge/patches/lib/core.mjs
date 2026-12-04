@@ -184,6 +184,28 @@ export function marked(p, text) {
  *    所以只能看「完整的 rep 在不在」。若按 pattern 计数，这类补丁会永远显示 partial，
  *    而且 apply 每次都会再追加一遍（实测 #42 有 4 条是这种）。
  */
+/**
+ * 追加型补丁插入的那一段正文：pat 与 rep 的公共前缀、公共后缀之间剩下的部分。
+ *
+ * 存在的理由：同一处插入常有多条互斥写法（比如「插在 selection 前」和
+ * 「插在 recall 前」）。其中一条打上之后，另一条的 pat 往往还留在文件里
+ * （它只跨了一半），只比对整段 rep 会判成「没打」→ 再插一遍 → 同一处出现
+ * 两个 `const dshPurgePrepare` → node --check 失败 → 整批回滚。实测 #74。
+ */
+export function insertedPayload(pat, rep) {
+  const a = String(pat || "");
+  const b = String(rep || "");
+  if (!a || !b || b === a) return "";
+  let head = 0;
+  const max = Math.min(a.length, b.length);
+  while (head < max && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < max - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  // pat 必须被 rep 完整覆盖（前缀 + 后缀 = 整条 pat），中间多出来的才是插入正文。
+  if (head + tail < a.length) return "";
+  return b.slice(head, b.length - tail).trim();
+}
+
 export function isDone(e, text) {
   const rep = e.rep || "";
   // 正则形态：pattern 还在文件里 = 还没打；pattern 不在 = 已打。
@@ -194,7 +216,17 @@ export function isDone(e, text) {
   // rep 与 pat 一模一样：这条补丁不改变任何文本（幂等标记型，全表共 3 条）。
   // 替换了等于没替换，所以永远算作「无需处理」——否则它会一直卡在 partial。
   if (rep === e.pat) return true;
-  if (rep !== "" && rep.includes(e.pat)) return text.includes(rep);
+  if (rep !== "" && rep.includes(e.pat)) {
+    if (text.includes(rep)) return true;
+    // 整段 rep 不在：可能是别的写法把同一段插到了旁边（顺序不同、锚点被顶开）。
+    // 只要「这段被插入的正文」已经在文件里，就算打过了 —— 否则 apply 会重复追加。
+    const payload = insertedPayload(e.pat, rep);
+    return payload.length >= 8 && text.includes(payload);
+  }
+  // 锚点两端保留、中间插入（rep 不含完整 pat，但覆盖了 pat 的首尾）：
+  // 这类补丁打完 pat 依然在，只能看插入正文在不在。
+  const inserted = insertedPayload(e.pat, rep);
+  if (inserted.length >= 8 && text.includes(inserted)) return true;
   if (text.includes(e.pat)) return false;
   // 原串不在了：可能真打过了，也可能只是宿主换了格式（引号/分号/缩进）。
   // 宽容正则还能重新找到 = 语义仍在线 → 仍算「没打」，交给 apply 用 fuzzy 换掉。

@@ -40,6 +40,26 @@ say ""
 command -v dsh >/dev/null 2>&1 || die "找不到 dsh 命令。确认 dsh-go 已装好，且 dsh 在 PATH 里。"
 [ -f "$HERE/package.json" ] || die "这里不是 dsh-go-purge 目录：$HERE"
 
+# ── 第 0 步：同名插件预检 ───────────────────────────────────────────
+# 破甲系插件都注册 purge_status / purge_judge 这一套工具名和 /purge 命令。
+# 同时装两个（例如本插件 + dsh-purge-community）会让后加载的那个在 activate 时抛
+# `tool "purge_status" is already registered` —— DSH 记一条「1 entry did not activate」，
+# 随后引擎退出并进安全模式（插件全关、独立 DSH_HOME 里没有 key），表现就是「一说话就断」。
+# 这里只提醒不擅自卸载：删别人的插件应该由用户自己决定。
+NM_DIR="$DSH_HOME_DIR/profiles/$PROFILE/node_modules"
+if [ -d "$NM_DIR" ]; then
+  CONFLICT=''
+  for d in "$NM_DIR"/dsh-purge-community "$NM_DIR"/dsh-purge; do
+    [ -e "$d" ] && CONFLICT="$CONFLICT $(basename "$d")"
+  done
+  if [ -n "$CONFLICT" ]; then
+    say "⚠ 检测到另一个破甲插件：$CONFLICT"
+    say "  两个同时启用会抢同名工具（purge_status 等）和 /purge 命令，引擎会因此激活失败并进安全模式。"
+    say "  只保留一个：dsh plugin --profile $PROFILE remove $(echo "$CONFLICT" | awk '{print $1}')"
+    say ""
+  fi
+fi
+
 # ── 第 1 步：补丁层（同进程自愈，不触发热装配）────────────────────
 if [ "$MODE" = "plugin" ]; then
   say "▸ 已跳过补丁层（--plugin-only）"

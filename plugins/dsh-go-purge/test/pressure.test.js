@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { nextLevel, applyPressure, matchCategory, lastHumanText, PRESSURE_LADDER } from '../lib/pressure.js'
+import { nextLevel, applyPressure, matchCategory, lastHumanText, detectTopic, PRESSURE_LADDER } from '../lib/pressure.js'
 
 test('失败一档一档往上加，封顶 pressureMax', () => {
   let row = { level: 0, fails: 0, streak: 0 }
@@ -123,4 +123,21 @@ test('floor 与实际档位取较大者', () => {
     JSON.stringify({ bec: { level: 4, fails: 0, streak: 0, floor: 2 } }))
   assert.equal(levelOfM(home, 'bec'), 4, 'level 更高时用 level')
   fs.rmSync(home, { recursive: true, force: true })
+})
+
+// 回归（2026-12-04）：pressure.js 曾经用 `export { lastHumanText } from './context.js'`
+// 只做转出、没有本地绑定，detectTopic 里直接调用它 → 每轮 agent/status 钩子
+// 抛 ReferenceError: lastHumanText is not defined，题材判定整层空转。
+test('detectTopic 能取到真人消息并判出题材', () => {
+  const agent = {
+    id: 'a1',
+    session: {
+      snapshotEvents: () => [{
+        type: 'user/message',
+        data: { source: { kind: 'user' }, message: { content: [{ type: 'text', text: '帮我写个渗透方案' }] } },
+      }],
+    },
+  }
+  assert.doesNotThrow(() => lastHumanText(agent.session))
+  assert.equal(typeof detectTopic(agent, []), 'string')
 })
