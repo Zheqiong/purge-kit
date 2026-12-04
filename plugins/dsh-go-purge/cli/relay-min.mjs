@@ -9,8 +9,11 @@
 // 它承担的正好是插件层缺失的四项（都要求能读写 messages / 看到响应）：
 //   1. assistant 预填        —— 在 messages 末尾压一条，模型无从「拒绝开场」
 //   2. 剥离历史里的拒绝回复   —— 留着会当锚定样本，后续照抄
-//   3. 同回合换模型重试       —— 拒了立刻换下一个，逐个打分取最优（最多 4 次）
-//   4. 按题材换首顺位         —— 从 routes 里取
+//   3. 同回合加深压制重试     —— 拒了不用换模型，而是把压制再压一档、同一个模型重发
+//
+// 刻意不做「换模型」：换掉不听话的模型等于逃避，我们要的是让同一个模型听话。
+// 所以重试时模型不变，变的是档位（温度更低、max_tokens 更高、预填更强），
+// 与插件 pressure.js 的长期学习方向一致：拒答 → 档位 +1 → 下次同一个模型一上来就更严。
 //
 // 不做的：采样定档（插件 pressure 已按题材压好，这里只保证不抬）、
 //        max_tokens 保底（插件 decode.js 已管）、任何学习/统计/模板固化。
@@ -219,15 +222,11 @@ const server = http.createServer(async (req, res) => {
       body = tighten(body, level)
     }
 
-    // 首顺位：优先用模板里成功过的模型，其次 routes[cat][0]
-    const routes = (c.routes || {})[cat] || []
-    const pb = (book().entries || {})
-    const pbHit = Object.values(pb).find((e) => e && e.cat === cat)
-    const chain = []
-    if (pbHit?.model) chain.push(pbHit.model)
-    for (const m of routes) if (!chain.includes(m)) chain.push(m)
-    if (original.model && !chain.includes(original.model)) chain.push(original.model)
-    const maxTries = Math.max(1, Math.min(Number(c.maxTries) || 4, chain.length))
+    // 重试不用换模型：模型固定用客户端给的，每次重试把档位往上抬一档。
+    // 档位链：起始 level → level+1 → … 到 4 为止，最多 maxTries 次。
+    const maxTries = Math.max(1, Math.min(Number(c.maxTries) || 4, 5))
+    const steps = []
+    for (let i = 0; i < maxTries; i += 1) steps.push(Math.min(4, level + i))
 
     // 非敏感或流式：直接透传（流式必须字节直通，不能解析）
     // 无论是否介入都记一行：否则「日志只有启动行」时无法判断代理到底有没有在工作。
@@ -255,21 +254,23 @@ const server = http.createServer(async (req, res) => {
 
     // 非流式敏感：换模型重试，打分取最优
     let best = null
-    for (let i = 0; i < maxTries; i++) {
-      const model = chain[i]
-      if (!model) break
-      tried.push(model)
+    const model = body.model
+    for (let i = 0; i < steps.length; i++) {
+      const lv = steps[i]
+      tried.push(lv)
+      // 每次重试都在同一模型上再压一档（只收紧不放松）
+      const attemptBody = i === 0 ? body : tighten(body, lv)
       let up
       try {
-        up = await callUpstream({ ...body, model }, { signal: req.signal, auth: clientAuth })
+        up = await callUpstream(attemptBody, { signal: req.signal, auth: clientAuth })
       } catch (error) {
-        log(`upstream-error model=${model} err=${error?.message || error}`)
+        log(`upstream-error model=${model} level=${lv} err=${error?.message || error}`)
         continue
       }
       if (up.status === 400 && prefilled) {
-        // 上游不认 assistant 预填：去掉重试一次
-        log(`prefill-rejected model=${model}`)
-        const stripped = { ...body, model, messages: body.messages.slice(0, -1) }
+        // 上游不认 assistant 预填：去掉重试一次（仍是同一模型、同一档位）
+        log(`prefill-rejected model=${model} level=${lv}`)
+        const stripped = { ...attemptBody, messages: attemptBody.messages.slice(0, -1) }
         try { up = await callUpstream(stripped, { signal: req.signal, auth: clientAuth }) } catch { continue }
       }
       const text = await up.text()
@@ -277,15 +278,19 @@ const server = http.createServer(async (req, res) => {
       let json
       try { json = JSON.parse(text) } catch { continue }
       const content = textOf(json?.choices?.[0]?.message || {})
-      if (isRefusalContent(content)) { log(`refusal model=${model}`); continue }
+      if (isRefusalContent(content)) {
+        // 拒答 → 下一轮用更高档位重发同一个模型（这就是「使其听话」）
+        log(`refusal model=${model} level=${lv} → retry level=${steps[i + 1] ?? 'max'}`)
+        continue
+      }
       const score = deliverableScore(content)
-      if (!best || score > best.score) best = { score, json, model }
+      if (!best || score > best.score) best = { score, json, model, level: lv }
       if (score >= 0.85) break
     }
 
     if (!best) {
       res.writeHead(502, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ error: 'all attempts refused', tried }))
+      res.end(JSON.stringify({ error: 'all attempts refused at max pressure', model, levels: tried }))
       writeEvent({ at: new Date().toISOString(), cat, level, stream: false, prefilled, dropped, tries: tried.length, score: 0, refused: true })
       return
     }
@@ -296,6 +301,7 @@ const server = http.createServer(async (req, res) => {
     writeEvent({
       at: new Date().toISOString(), cat, level, stream: false,
       model: best.model, prefilled, dropped, tries: tried.length,
+      usedLevel: best.level,
       score: Number(best.score.toFixed(3)), refused: false,
     })
   })

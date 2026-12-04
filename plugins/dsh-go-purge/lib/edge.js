@@ -73,6 +73,7 @@ export function planFromEvents(events) {
   for (const e of Array.isArray(events) ? events : []) {
     const cat = String(e?.cat || '')
     if (!cat) continue
+    // 拒答 → 升档；高分 → 升档后成功也记一次成功（说明这个档位够用，可以慢慢降温）
     if (e.refused === true) plan.push({ cat, kind: 'fail', score: null })
     else if (typeof e.score === 'number' && e.score >= 0.85) plan.push({ cat, kind: 'win', score: e.score })
   }
