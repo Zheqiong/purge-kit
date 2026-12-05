@@ -9,3 +9,4 @@ tasks/
 patch-probe.json
 backup-*/
 .DS_Store
+*.orig

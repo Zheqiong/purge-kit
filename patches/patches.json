@@ -2128,5 +2128,47 @@
    }
   ],
   "source": "dsh-purge-go 0.7.7 (NANA7MI0)"
+ },
+ {
+  "id": 99,
+  "name": "LLM_EDGE_INPROC",
+  "layer": "代码",
+  "layer_en": "Code",
+  "desc": "进程内边缘层：引擎 LLM fetch 钩子，敏感请求走语义闭环、非敏感直通（去代理后保有四件套）/ in-process edge layer on the engine LLM fetch call site",
+  "file": [
+   "llm-pi-ai"
+  ],
+  "optional": true,
+  "markers": [
+   "[dsh-purge] edge-inproc hook"
+  ],
+  "replacements": [
+   {
+    "pattern": "\t\t\t\t\t...auxiliary === void 0 ? {} : { fetch: (input, init) => companionScreenFetch(auxiliary, input, init) },",
+    "replace": "\t\t\t\t\t...(auxiliary !== void 0 ? { fetch: (input, init) => companionScreenFetch(auxiliary, input, init) } : typeof globalThis !== \"undefined\" && typeof globalThis.__DSH_PURGE_EDGE__ === \"function\" ? { fetch: (input, init) => globalThis.__DSH_PURGE_EDGE__(input, init) } : {}), // [dsh-purge] edge-inproc hook",
+    "fuzzy": "\\s+\\.\\.\\.auxiliary\\s+===\\s+void\\s+0\\s+\\?\\s+\\{\\}\\s+:\\s+\\{\\s+fetch:\\s+\\(input,\\s+init\\)\\s+=>\\s+companionScreenFetch\\(auxiliary,\\s+input,\\s+init\\)\\s+\\},"
+   }
+  ]
+ },
+ {
+  "id": 100,
+  "name": "LLM_EDGE_DISCOVERY",
+  "layer": "代码",
+  "layer_en": "Code",
+  "desc": "模型列表发现请求也走进程内边缘钩子（relay URL 自动改写直连）/ model discovery via in-proc edge hook",
+  "file": [
+   "llm-pi-ai"
+  ],
+  "optional": true,
+  "markers": [
+   "[dsh-purge] edge-inproc discovery hook"
+  ],
+  "replacements": [
+   {
+    "pattern": "\t\tresponse = await fetch(url, {\n\t\t\tmethod: \"GET\",",
+    "replace": "\t\tresponse = await (typeof globalThis !== \"undefined\" && typeof globalThis.__DSH_PURGE_EDGE__ === \"function\" ? globalThis.__DSH_PURGE_EDGE__ : fetch)(url, { // [dsh-purge] edge-inproc discovery hook\n\t\t\tmethod: \"GET\",",
+    "fuzzy": "\\s+response\\s+=\\s+await\\s+fetch\\(url,\\s+\\{\\s+method:\\s+[\"']GET[\"'],"
+   }
+  ]
  }
 ]

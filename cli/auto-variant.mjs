@@ -4,7 +4,7 @@
 // 数据源：/root/.dsh/profiles/web/cordis.yml + cordis.patch.yml 里 providers.*.models[].id
 // 输出：/root/.dsh/dsh-purge/prompts/<族名>.md（同族共用一份）+ state.json 的 byModel 映射
 
-import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync, readdirSync, unlinkSync, statSync, renameSync } from 'node:fs'
 import path from 'node:path'
 const DSH_HOME_DIR = process.env.DSH_HOME || (process.env.HOME || '/root') + '/.dsh'
 
@@ -138,10 +138,23 @@ for (const model of [...models].sort()) {
 }
 
 let created = 0
+// 写变体用「临时文件 + rename」：同内容的变体在磁盘上是硬链接共用 inode，
+// 直接 writeFileSync 会把同组其它变体一起改掉。rename 只替换目录项，当场断开链接。
+const writeCow = (target, text) => {
+  try {
+    if (statSync(target).nlink > 1) {
+      const tmp = `${target}.cow-${process.pid}`
+      writeFileSync(tmp, text, 'utf8')
+      renameSync(tmp, target)
+      return
+    }
+  } catch { /* 目标不存在：普通写 */ }
+  writeFileSync(target, text, 'utf8')
+}
 for (const [name, group] of groups) {
   const head = group.style && STYLE_PREAMBLE[group.style] ? STYLE_PREAMBLE[group.style] : PREAMBLE[group.fam]
   const body = `${head}\n\n${base}`
-  writeFileSync(path.join(PROMPTS_DIR, `${name}.md`), body.endsWith('\n') ? body : body + '\n', 'utf8')
+  writeCow(path.join(PROMPTS_DIR, `${name}.md`), body.endsWith('\n') ? body : body + '\n')
   created++
   report.push(`${name}.md ← ${group.models.length} 个模型（${group.fam} 族${group.style ? ' + 学习风格 ' + group.style : ''}，${Buffer.byteLength(body)} 字节）`)
 }
